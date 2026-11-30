@@ -47,7 +47,7 @@ describe('boletim (planilha fictícia no layout do laboratório)', () => {
     const r = calcularBoletim(b.entrada!)
     perto(r.taxa_so_ca, ESPERADO.dolomita.taxa_so_ca)
     perto(r.taxa_ca_mg, ESPERADO.dolomita.taxa_ca_mg)
-    expect(r.taxa_reacao).toBe(r.taxa_so_ca)                         // a principal é a "só com Ca"
+    expect(r.taxa_reacao).toBe(r.taxa_ca_mg)                         // a principal é a "Ca + Mg" (como na planilha de resultados)
     perto(r.taxa_so_ca, b.planilha.taxa_so_ca!)
   })
   it('janela de tempo e avisos', async () => {
@@ -207,5 +207,63 @@ describe.skipIf(!PORTA)('no banco', () => {
     // recalcular atualiza a mesma série
     expect((await calcularEGravarSerie(sb, { projeto_id: prj, nome: 'IL HAc 10% 45 °C', c0_mol_cm3: 0.00169, viscosidade_cm2_s: 0.0081 })).id).toBe(id)
     await expect(calcularEGravarSerie(sbPg(pool, leitor), { projeto_id: prj, nome: 'X', c0_mol_cm3: 0.0017, viscosidade_cm2_s: 0.008 })).rejects.toThrow(/sem permissão/i)
+  })
+})
+
+describe('planilhas de séries do laboratório (layout das planilhas reais, valores fictícios)', () => {
+  // grade 0-based: linha, coluna
+  const grade = (cels: [number, number, unknown][]) => {
+    const g: unknown[][] = []
+    for (const [l, c, v] of cels) { g[l] ??= []; g[l][c] = v }
+    return Array.from(g, (x) => x ?? [])
+  }
+  const curva = (l0: number, cT: number, cols: [number, number[]][]) =>
+    [0, 120, 240, 360].flatMap((t, i) => [[l0 + i, cT, t] as [number, number, unknown], ...cols.map(([c, hs]) => [l0 + i, c, hs[i]] as [number, number, unknown])])
+
+  it('"Resultados DD": discos por rotação, Amostra 1/2 na ordem dos discos, sem confundir com a perda de massa, e C₀/ν da aba Coef. dif.', async () => {
+    const { lerResultadosRda } = await import('./lerResultadosRda')
+    const aba = grade([
+      [2, 1, 'Taxa de reação'], [2, 6, 'Perda de massa'],
+      [3, 2, '100 rpm'], [3, 3, '500 rpm'], [3, 6, '100 rpm'], [3, 7, '500 rpm'],
+      [4, 1, 'Amostra 1'], [4, 2, 1.1e-7], [4, 3, 2.1e-7], [4, 6, 0.0038], [4, 7, 0.0034],
+      [5, 1, 'Amotra 2'], [5, 2, 1.3e-7], [5, 3, 2.3e-7], [5, 6, 0.0034], [5, 7, 0.0022],
+      [11, 1, '100 rpm'], [11, 7, '500 rpm'], [12, 2, 'XX901'], [12, 3, 'XX902'], [12, 8, 'XX903'], [12, 9, 'XX904'],
+      [13, 1, 'Tempo'], [13, 7, 'Tempo'],
+      ...curva(14, 1, [[2, [1.7312, 1.7310, 1.7309, 1.7307]], [3, [1.7312, 1.7311, 1.7309, 1.7308]]]),
+      ...curva(14, 7, [[8, [1.7312, 1.7308, 1.7305, 1.7301]], [9, [1.7312, 1.7309, 1.7306, 1.7303]]]),
+    ])
+    const coef = grade([
+      [1, 3, 'HCl 15 wt% 45°C'], [1, 4, 'Hac 10 wt% 45 °C'],
+      [2, 2, 'Viscosidade cinemática (Literatura) (cm²/s)'], [2, 3, 0.006926], [2, 4, 0.0084],
+      [3, 2, 'Concentração inicial de ácido (mol/cm³)'], [3, 3, 0.004413], [3, 4, 0.0017312],
+      [6, 1, 'Temperatura'], [6, 2, 'Mineralogia'], [6, 3, 'Ácido'], [6, 7, 'Slope (taxa vs w^1/2)'], [6, 8, 'Sc'], [6, 9, 'D'],
+      [7, 1, 45], [7, 2, 'SD'], [7, 3, 'Hac'], [7, 7, 2.5e-8], [7, 8, 5000], [7, 9, 1.7e-6],
+    ])
+    const r = lerResultadosRda({ 'SD HAc 45': aba, 'Coef. dif.': coef })
+    expect(r.formato).toBe('resultados')
+    const [s] = r.series
+    expect(s).toMatchObject({ nome: 'SD HAc 45', sigla: 'SD', acido: 'HAc', temperatura_c: 45, c0_mol_cm3: 0.0017312, viscosidade_cm2_s: 0.0084,
+      planilha: { slope: 2.5e-8, sc: 5000, d_cm2_s: 1.7e-6 } })
+    expect(s.discos.map((d) => [d.codigo, d.rotacao_rpm, d.taxa, d.tempos_s.length])).toEqual([
+      ['XX901', 100, 1.1e-7, 4], ['XX902', 100, 1.3e-7, 4], ['XX903', 500, 2.1e-7, 4], ['XX904', 500, 2.3e-7, 4]])
+    expect(s.discos[0].inclinacao_h).toBeLessThan(0)
+  })
+
+  it('"calculo dissertação": uma série por grupo (o grupo sem rótulo herda ácido e temperatura) e porosidade em %', async () => {
+    const { lerResultadosRda } = await import('./lerResultadosRda')
+    const L = grade([
+      [2, 3, 'Viscosidade cinemática (Literatura)'], [2, 4, 0.006926], [3, 3, 'Concentração inicial de ácido'], [3, 4, 0.004413],
+      ...['Código da amostra', 'Mineralogia', 'Rotação (RPM)', 'Rotação (rdas)', 'w^0,5', 'Porosidade', 'Área inicial (cm^2)', 'Slope (HCl x tempo)', 'TR (cm^2/s)', 'Slope (TR vs w^0,5)', 'Sc', 'x', 'De cm^2s']
+        .map((t, c) => [5, c, t] as [number, number, unknown]),
+      [6, 0, 'XX061'], [6, 1, 'IL'], [6, 2, 100], [6, 5, 0.1975], [6, 7, 0.000219], [6, 8, 3.08e-5], [6, 9, 1.06e-5], [6, 10, 89], [6, 12, 7.8e-5], [6, 13, 'IL HCl 45 °C'],
+      [7, 0, 'XX068'], [7, 1, 'IL'], [7, 2, 500], [7, 5, 0.2052], [7, 8, 7.49e-5],
+      [8, 0, 'XX075'], [8, 1, 'COQ'], [8, 2, 100], [8, 5, 0.1975], [8, 8, 3.28e-5], [8, 10, 183],
+      [9, 0, 'XX078'], [9, 1, 'COQ'], [9, 2, 500], [9, 5, 0.1988], [9, 8, 6.06e-5],
+    ])
+    const r = lerResultadosRda({ 'Calculo TR & De': L })
+    expect(r.formato).toBe('dissertacao')
+    expect(r.series.map((s) => [s.nome, s.discos.map((d) => d.codigo).join(',')])).toEqual([['IL HCl 45', 'XX061,XX068'], ['COQ HCl 45', 'XX075,XX078']])
+    expect(r.series[0]).toMatchObject({ c0_mol_cm3: 0.004413, viscosidade_cm2_s: 0.006926, planilha: { sc: 89 } })
+    expect(r.series[0].discos[0].porosidade_pct).toBeCloseTo(19.75, 10)
   })
 })

@@ -1,6 +1,6 @@
 import { confirmar } from '../components/Confirmar'
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
-import { Check, Inbox, Pencil, Plus, ShieldCheck, Trash2, Triangle, UserPlus, Users, X } from 'lucide-react'
+import { Check, FolderKey, Inbox, Pencil, Plus, ShieldCheck, Trash2, Triangle, UserPlus, Users, X } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { Alert, Badge, Button, Card, Input, Modal, Select } from '../components/UI'
 import {
@@ -9,6 +9,9 @@ import {
   alterarPapelMembro,
   concederModulo,
   decidirAcesso,
+  definirProjetosTernario,
+  listarLiberacoesTernario,
+  listarProjetosTernario,
   listarEmpresas,
   listarMembros,
   listarModulosAcesso,
@@ -17,6 +20,7 @@ import {
   removerMembro,
   revogarModulo,
   type ModuloAcesso,
+  type ProjetoTernario,
 } from '../servicos/api'
 import { convidarUsuario, recusarUsuario } from '../servicos/usuarios'
 import type { Empresa, Membro, Papel, Perfil, Projeto } from '../tipos/banco'
@@ -43,6 +47,9 @@ export const AcessosPage: React.FC = () => {
   const [empresas, setEmpresas] = useState<Empresa[]>([])
   const [projetos, setProjetos] = useState<Projeto[]>([])
   const [modulos, setModulos] = useState<ModuloAcesso[]>([])
+  const [projetosTernario, setProjetosTernario] = useState<ProjetoTernario[]>([])
+  const [liberacoesTernario, setLiberacoesTernario] = useState<Map<string, number[]>>(new Map())
+  const [projetosDe, setProjetosDe] = useState<ModuloAcesso | null>(null)
   const [carregando, setCarregando] = useState(true)
   const [erro, setErro] = useState<string | null>(null)
   const [aviso, setAviso] = useState<string | null>(null)
@@ -72,6 +79,15 @@ export const AcessosPage: React.FC = () => {
       setEmpresas(e)
       setProjetos(pr)
       setModulos(mods)
+      // projetos do ternário por usuário (migração 030); sem ela, a coluna fica vazia
+      if (mods.some((m) => m.modulo === 'ternario')) {
+        const [pt, lib] = await Promise.all([
+          listarProjetosTernario().catch(() => [] as ProjetoTernario[]),
+          listarLiberacoesTernario().catch(() => new Map<string, number[]>()),
+        ])
+        setProjetosTernario(pt)
+        setLiberacoesTernario(lib)
+      }
       setErro(null)
     } catch (e) {
       setErro(mensagemErro(e))
@@ -252,7 +268,7 @@ export const AcessosPage: React.FC = () => {
 
           <Card
             titulo="Acessos liberados aos aplicativos"
-            subtitulo="Espaço compartilhado entre os usuários liberados (editor cria, altera e exclui; leitor visualiza em modo somente leitura)"
+            subtitulo="Cada usuário vê os projetos que criou e os liberados para ele (editor cria, altera e exclui; leitor só visualiza)"
             icone={<Triangle size={18} />}
             acoes={<Badge variant="blue">{modulos.length} liberado(s)</Badge>}
           >
@@ -270,6 +286,7 @@ export const AcessosPage: React.FC = () => {
                       <th>Usuário</th>
                       <th>Módulo</th>
                       <th>Papel</th>
+                      <th>Projetos</th>
                       <th>Concedido em</th>
                       <th className="text-right !pr-0">Ações</th>
                     </tr>
@@ -293,6 +310,16 @@ export const AcessosPage: React.FC = () => {
                             <option value="leitor">leitor</option>
                             <option value="editor">editor</option>
                           </select>
+                        </td>
+                        <td>
+                          {m.modulo === 'ternario' ? (
+                            <ResumoProjetosTernario
+                              m={m}
+                              projetos={projetosTernario}
+                              liberados={liberacoesTernario.get(m.usuario_id) ?? []}
+                              aoEditar={() => setProjetosDe(m)}
+                            />
+                          ) : '—'}
                         </td>
                         <td className="whitespace-nowrap tabular-nums">{fmtData(m.concedido_em)}</td>
                         <td className="!pr-0 text-right">
@@ -499,6 +526,19 @@ export const AcessosPage: React.FC = () => {
           aoFechar={() => setEditando(null)}
           aoSalvar={async (msg) => {
             setEditando(null)
+            setAviso(msg)
+            await carregar()
+          }}
+        />
+      )}
+      {projetosDe && (
+        <ModalProjetosTernario
+          m={projetosDe}
+          projetos={projetosTernario}
+          liberados={liberacoesTernario.get(projetosDe.usuario_id) ?? []}
+          aoFechar={() => setProjetosDe(null)}
+          aoSalvar={async (msg) => {
+            setProjetosDe(null)
             setAviso(msg)
             await carregar()
           }}
@@ -932,6 +972,128 @@ const ModalEditarAcesso: React.FC<{
           </Button>
           <Button variant="primary" icon={<Check size={14} />} onClick={salvar} loading={salvando}>
             Salvar acesso
+          </Button>
+        </div>
+      </div>
+    </Modal>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Diagrama ternário: projetos de cada usuário (migração 030)
+// ---------------------------------------------------------------------------
+const ResumoProjetosTernario: React.FC<{ m: ModuloAcesso; projetos: ProjetoTernario[]; liberados: number[]; aoEditar: () => void }> = ({
+  m,
+  projetos,
+  liberados,
+  aoEditar,
+}) => {
+  const nomes = [
+    ...projetos.filter((p) => p.criado_por === m.usuario_id),
+    ...projetos.filter((p) => p.criado_por !== m.usuario_id && liberados.includes(p.id)),
+  ].map((p) => p.nome)
+  return (
+    <div className="flex flex-wrap items-center gap-1.5">
+      {m.todos_projetos ? (
+        <span className="tag tag-orange">todos os projetos</span>
+      ) : nomes.length ? (
+        <>
+          {nomes.slice(0, 3).map((n, i) => (
+            <span key={i} className="tag tag-neutral">{n}</span>
+          ))}
+          {nomes.length > 3 && <span className="text-[12px] text-[var(--color-neutral-600)]">+{nomes.length - 3}</span>}
+        </>
+      ) : (
+        <span className="text-[12px] text-[var(--color-neutral-500)]">nenhum</span>
+      )}
+      <Button size="sm" variant="outline" icon={<FolderKey size={13} />} onClick={aoEditar}>
+        Projetos
+      </Button>
+    </div>
+  )
+}
+
+const ModalProjetosTernario: React.FC<{
+  m: ModuloAcesso
+  projetos: ProjetoTernario[]
+  liberados: number[]
+  aoFechar: () => void
+  aoSalvar: (msg: string) => Promise<void>
+}> = ({ m, projetos, liberados, aoFechar, aoSalvar }) => {
+  const [todos, setTodos] = useState(m.todos_projetos)
+  const [marcados, setMarcados] = useState<Set<number>>(() => new Set(liberados))
+  const [salvando, setSalvando] = useState(false)
+  const [erro, setErro] = useState<string | null>(null)
+  const quem = m.nome || m.email
+
+  async function salvar() {
+    setSalvando(true)
+    setErro(null)
+    try {
+      const ids = projetos.filter((p) => p.criado_por !== m.usuario_id && marcados.has(p.id)).map((p) => p.id)
+      await definirProjetosTernario(m.usuario_id, todos, ids)
+      await aoSalvar(
+        todos
+          ? `${quem} vê todos os projetos do diagrama ternário.`
+          : `Projetos do diagrama ternário de ${quem} atualizados (${ids.length} liberado(s) além dos que criou).`,
+      )
+    } catch (e) {
+      setErro(mensagemErro(e))
+    } finally {
+      setSalvando(false)
+    }
+  }
+
+  const alternar = (id: number, marcar: boolean) =>
+    setMarcados((s) => {
+      const n = new Set(s)
+      if (marcar) n.add(id)
+      else n.delete(id)
+      return n
+    })
+
+  return (
+    <Modal isOpen onClose={aoFechar} titulo={`Projetos de ${quem}`} subtitulo="Diagrama ternário: quais projetos esta pessoa pode abrir" maxWidth="max-w-xl">
+      <div className="space-y-4">
+        {erro && <Alert tipo="erro" mensagem={erro} onClose={() => setErro(null)} />}
+        <label className="flex cursor-pointer items-start gap-2.5 rounded-[10px] border border-[var(--color-neutral-300)] p-3 text-[13px]">
+          <input type="checkbox" className="mt-0.5" checked={todos} onChange={(e) => setTodos(e.target.checked)} />
+          <span>
+            <strong>Todos os projetos</strong>
+            <span className="block text-[12px] text-[var(--color-neutral-600)]">
+              Para quem acompanha todos (ex.: orientador), inclusive os criados depois.
+            </span>
+          </span>
+        </label>
+        {!todos &&
+          (projetos.length === 0 ? (
+            <p className="m-0 text-[13px] text-[var(--color-neutral-600)]">Ainda não há projetos no diagrama ternário.</p>
+          ) : (
+            <ul className="m-0 max-h-[50vh] list-none space-y-1 overflow-y-auto p-0">
+              {projetos.map((p) => {
+                const dono = p.criado_por === m.usuario_id
+                return (
+                  <li key={p.id}>
+                    <label
+                      className={`flex items-center gap-2.5 rounded-md px-2 py-1.5 text-[13px] ${dono ? '' : 'cursor-pointer hover:bg-[var(--color-neutral-100)]'}`}
+                    >
+                      <input type="checkbox" disabled={dono} checked={dono || marcados.has(p.id)} onChange={(e) => alternar(p.id, e.target.checked)} />
+                      <span className="flex-1 font-medium">{p.nome}</span>
+                      <span className="text-[12px] text-[var(--color-neutral-500)]">
+                        {dono ? 'criado por esta pessoa' : p.dono ? `de ${p.dono}` : ''} · {p.n_diagramas} diagrama(s)
+                      </span>
+                    </label>
+                  </li>
+                )
+              })}
+            </ul>
+          ))}
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" onClick={aoFechar}>
+            Cancelar
+          </Button>
+          <Button icon={<Check size={15} />} loading={salvando} onClick={() => void salvar()}>
+            Salvar
           </Button>
         </div>
       </div>

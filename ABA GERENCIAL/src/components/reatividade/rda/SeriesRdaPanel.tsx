@@ -14,6 +14,7 @@ import { fmtData, mensagemErro } from '../../../utils/formatacao'
 import { Alert, Button, Card, Input, Select, Textarea } from '../../UI'
 import { CartaoNumero, GraficoLevichSerie, ListaAvisos, SeloRegime } from './comum'
 import { cient, lerNumero, num, paraCampo, temErro } from './numeros'
+import { ImportarResultadosRda } from './ImportarResultadosRda'
 
 interface SerieLinha {
   id: number; projeto_id: string; nome: string; litologia: string | null; id_sistema: string | null; temperatura_c: number | null
@@ -174,11 +175,24 @@ export const SeriesRdaPanel: React.FC = () => {
   const nomeSistema = (id: string | null) => sistemas.find((s) => s.id_sistema === id)?.nome_sistema ?? id ?? '—'
   const sugestoes = [...new Set([...nomesDiscos, ...series.map((s) => s.nome)])].sort()
   const existente = series.find((s) => s.nome === f.nome.trim() && s.projeto_id === projetoId)
-  const podeGravar = !!resultado && !temErro(resultado.avisos) && !!projetoId && !!f.nome.trim()
+  // uma série é UMA rocha, UM sistema e UMA temperatura: avisa se o nome junta discos diferentes
+  const mistura = (() => {
+    const dif = (xs: (string | number | null)[]) => [...new Set(xs.filter((x) => x != null && x !== "").map(String))]
+    const out: { severidade: "ERRO" | "AVISO"; mensagem: string }[] = []
+    const lits = dif(discos.map((d) => d.litologia)), sis = dif(discos.map((d) => d.id_sistema)), ts = dif(discos.map((d) => d.temperatura_c))
+    if (lits.length > 1) out.push({ severidade: "ERRO", mensagem: `A série junta rochas diferentes (${lits.join(", ")}). Separe os discos em séries por rocha (ex.: "SD HAc 45" e "IL HAc 45") gravando o boletim de cada disco com a série certa.` })
+    if (sis.length > 1) out.push({ severidade: "ERRO", mensagem: `A série junta sistemas ácidos diferentes (${sis.map(nomeSistema).join(", ")}).` })
+    if (ts.length > 1) out.push({ severidade: "AVISO", mensagem: `Os discos estão em temperaturas diferentes (${ts.join(", ")} °C).` })
+    if (f.litologia && lits.length === 1 && lits[0] !== f.litologia) out.push({ severidade: "AVISO", mensagem: `Os discos são de ${lits[0]}, mas a série está como ${f.litologia}.` })
+    return out
+  })()
+  const podeGravar = !!resultado && !temErro(resultado.avisos) && !mistura.some((a) => a.severidade === "ERRO") && !!projetoId && !!f.nome.trim()
 
   return (
     <div className="space-y-6">
       {msg && <Alert tipo={msg.tipo} mensagem={msg.texto} onClose={() => setMsg(null)} />}
+
+      <ImportarResultadosRda sistemas={sistemas} aoGravar={() => void carregar()} />
 
       <Card titulo="Séries do projeto" subtitulo="Cada série junta os discos com o mesmo nome de série (mesma rocha, fluido e temperatura)"
         acoes={<Button size="sm" variant="secondary" icon={<Plus size={14} />} onClick={nova}>Nova série</Button>}>
@@ -257,14 +271,18 @@ export const SeriesRdaPanel: React.FC = () => {
 
       <Card titulo="Discos da série" subtitulo={f.nome.trim() ? `analise_rda com série "${f.nome.trim()}"` : 'Escreva o nome da série'}
         acoes={<Button size="sm" variant="secondary" icon={<RotateCw size={14} />} onClick={() => void carregarDiscos(f.nome, projetoId)}>Recarregar</Button>}>
+        {mistura.length > 0 && <div className="mb-4"><ListaAvisos avisos={mistura} /></div>}
         {!discos.length ? <p className="m-0 text-[13px] text-[var(--color-neutral-600)]">Nenhum disco com esse nome de série neste projeto.</p> : (
           <div className="-mx-6 overflow-x-auto px-6">
             <table className="table text-[13px]">
-              <thead><tr><th>Disco</th><th className="text-right">Rotação (rpm)</th><th className="text-right">TR (mol/cm²·s)</th><th className="text-right">R² [H⁺] × t</th><th className="text-right">Perda de massa (%)</th><th>Situação</th></tr></thead>
+              <thead><tr><th>Disco</th><th>Litologia</th><th>Sistema</th><th className="text-right">T (°C)</th><th className="text-right">Rotação (rpm)</th><th className="text-right">TR (mol/cm²·s)</th><th className="text-right">R² [H⁺] × t</th><th className="text-right">Perda de massa (%)</th><th>Situação</th></tr></thead>
               <tbody>
                 {discos.map((d) => (
                   <tr key={d.id} className="lcp-row">
                     <td className="font-bold text-[var(--color-red)]">{d.amostra}</td>
+                    <td>{d.litologia ?? "—"}</td>
+                    <td>{d.id_sistema ?? "—"}</td>
+                    <td className="text-right tabular-nums">{num(d.temperatura_c, 0)}</td>
                     <td className="text-right tabular-nums">{num(d.rotacao_rpm, 0)}</td>
                     <td className="text-right font-mono text-[12px]">{cient(d.taxa_reacao_mol_cm2_s)}</td>
                     <td className="text-right tabular-nums">{num(d.r2_h, 4)}</td>

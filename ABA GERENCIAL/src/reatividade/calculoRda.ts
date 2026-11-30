@@ -84,7 +84,7 @@ export interface PontoCalculado extends LeituraRda { ca_mg_l: number | null; ca_
 export interface ResultadoBoletim {
   pontos: PontoCalculado[];
   area_cm2: number; area_corrigida_cm2: number;
-  /** taxa principal: na dolomita é a "só com Ca" (a usada na planilha de coeficiente de difusão) */
+  /** taxa principal: na dolomita com Mg é a "Ca + Mg" (a que a planilha "Resultados DD - média e desvio" usa nas séries); sem Mg, a "só Ca" */
   taxa_reacao: number | null;
   taxa_so_ca: number | null;
   taxa_ca_mg: number | null;
@@ -127,14 +127,15 @@ export function calcularBoletim(e: EntradaBoletim): ResultadoBoletim {
   const rSoCa = ajuste("h_so_ca_mol_l"), rTot = ajuste("h_mol_l");
   const taxa = (r: ReturnType<typeof reta>) => (r ? (2 * -r.inclinacao) / Ac : null);
   const taxaSoCa = taxa(rSoCa), taxaCaMg = e.mineral === "dolomita" && temMg ? taxa(rTot) : null;
-  const principal = e.mineral === "dolomita" ? rSoCa : rTot;
+  // [H⁺] principal = h_mol_l: calcita 2·Ca; dolomita com Mg 2·Ca + 2·Mg; dolomita sem Mg 4·Ca
+  const principal = rTot;
   if (principal && principal.r2 < 0.8) av("leituras", `[H⁺] × tempo com R² = ${principal.r2.toFixed(2)}: leituras dispersas (concentração baixa?); confira antes de usar a taxa`);
   if (principal && principal.inclinacao >= 0) av("leituras", "[H⁺] não cai com o tempo: a taxa sai zero ou negativa", "ERRO");
   if (e.porosidade_pct == null) av("porosidade_pct", "sem porosidade: área sem correção (φ = 0)");
   const perda = e.massa_antes_g && e.massa_depois_g != null ? (100 * (e.massa_antes_g - e.massa_depois_g)) / e.massa_antes_g : null;
   return {
     pontos, area_cm2: A, area_corrigida_cm2: Ac,
-    taxa_reacao: e.mineral === "dolomita" ? taxaSoCa : taxa(rTot), taxa_so_ca: taxaSoCa, taxa_ca_mg: taxaCaMg,
+    taxa_reacao: taxa(rTot), taxa_so_ca: taxaSoCa, taxa_ca_mg: taxaCaMg,
     inclinacao_h: principal?.inclinacao ?? null, r2_h: principal?.r2 ?? null, n_pontos: principal?.n ?? 0,
     perda_massa_pct: perda,
     taxa_balanco_h: principal && e.volume_acido_ml ? (-principal.inclinacao * (e.volume_acido_ml / 1000)) / Ac : null,

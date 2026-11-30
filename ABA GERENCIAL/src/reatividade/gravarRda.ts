@@ -62,7 +62,7 @@ export async function gravarBoletimRda(sb: SupabaseClient, g: GravarBoletim) {
 
   const obsBase = g.observacoes ?? b?.observacoes;
   const linha = {
-    id_sistema: g.id_sistema, serie: g.serie ?? null, tipo_variavel: "rotação (RDA)",
+    id_sistema: g.id_sistema, tipo_variavel: "rotação (RDA)",
     rotacao_rpm: g.rotacao_rpm, temperatura_c: g.temperatura_c ?? b?.temperatura_c ?? null, pressao_psi: g.pressao_psi ?? null,
     dim_h_in: e.diametro_cm / 2.54, dim_d_in: b?.comprimento_cm != null ? b.comprimento_cm / 2.54 : null,
     tempo_min: Math.max(...e.leituras.map((l) => l.tempo_s)) / 60,
@@ -72,28 +72,33 @@ export async function gravarBoletimRda(sb: SupabaseClient, g: GravarBoletim) {
     mineral: e.mineral, porosidade_pct: e.porosidade_pct, massa_antes_g: e.massa_antes_g ?? null, massa_depois_g: e.massa_depois_g ?? null,
     conc_inicial_mol_l: e.c0_mol_l, calibracao_ca: e.calCa, calibracao_mg: e.calMg ?? null,
     metodo_quantificacao: e.calMg ? "RDA / AAS (Ca e Mg)" : "RDA / AAS (Ca)",
-    metodo_taxa: `boletim: 2·|d[H+]/dt| / área corrigida (${janela})${e.mineral === "dolomita" ? ", dolomita: só Ca (4 H+ por Ca)" : ""}`,
+    metodo_taxa: `boletim: 2·|d[H+]/dt| / área corrigida (${janela})${e.mineral === "dolomita" ? (r.taxa_ca_mg != null ? ", dolomita: Ca + Mg (2 H+ por Ca e por Mg)" : ", dolomita sem Mg: só Ca (4 H+ por Ca)") : ""}`,
     estudo: b?.estudo ?? null, operadores: b?.operadores ?? null, data_inicio: b?.data_inicio ?? null, data_fim: b?.data_fim ?? null,
     data_ensaio: g.data_ensaio ?? b?.data_inicio ?? null, responsavel: g.responsavel ?? b?.boletim_por ?? b?.operadores ?? null,
     observacoes: [obsBase, ...detalhesFluido].filter(Boolean).join(" · ") || null,
   };
 
-  // ensaio a atualizar: o informado, ou o "aguardando resultado" do controle, ou o mesmo disco na mesma rotação sem taxa
+  // série: a informada; vazia = mantém a que o ensaio já tem (não apaga)
+  const comSerie = g.serie?.trim() ? { ...linha, serie: g.serie.trim() } : linha;
+
+  // ensaio a atualizar (um disco = um ensaio): o informado; senão o do MESMO disco na mesma rotação (com ou sem
+  // resultado: regravar um boletim corrige, não duplica); senão o "aguardando resultado" do controle
   let id = g.analise_id ?? null;
   if (id == null) {
-    const { data, error } = await sb.from("analise_rda").select("id, origem_registro, taxa_reacao_mol_cm2_s, rotacao_rpm").eq("amostra_id", g.amostra_id);
+    const { data, error } = await sb.from("analise_rda").select("id, origem_registro, taxa_reacao_mol_cm2_s, rotacao_rpm").eq("amostra_id", g.amostra_id).order("id");
     if (error) throw pt(error, "analise_rda");
     const ex = (data ?? []) as { id: number; origem_registro: string; taxa_reacao_mol_cm2_s: number | null; rotacao_rpm: number | null }[];
-    id = ex.find((x) => x.origem_registro === "controle" && x.taxa_reacao_mol_cm2_s == null)?.id
-      ?? ex.find((x) => x.taxa_reacao_mol_cm2_s == null && Number(x.rotacao_rpm) === g.rotacao_rpm)?.id ?? null;
+    id = ex.find((x) => Number(x.rotacao_rpm) === g.rotacao_rpm && x.taxa_reacao_mol_cm2_s == null)?.id
+      ?? ex.find((x) => Number(x.rotacao_rpm) === g.rotacao_rpm)?.id
+      ?? ex.find((x) => x.origem_registro === "controle" && x.taxa_reacao_mol_cm2_s == null && x.rotacao_rpm == null)?.id ?? null;
   }
   if (id != null) {
-    const { error } = await sb.from("analise_rda").update(linha).eq("id", id);
+    const { error } = await sb.from("analise_rda").update(comSerie).eq("id", id);
     if (error) throw pt(error, "analise_rda");
     const del = await sb.from("rda_leituras").delete().eq("analise_id", id);
     if (del.error) throw pt(del.error, "rda_leituras");
   } else {
-    const { data, error } = await sb.from("analise_rda").insert({ amostra_id: g.amostra_id, origem_registro: "formulario", ...linha }).select("id").single();
+    const { data, error } = await sb.from("analise_rda").insert({ amostra_id: g.amostra_id, origem_registro: "formulario", ...comSerie }).select("id").single();
     if (error) throw pt(error, "analise_rda");
     id = Number((data as { id: number }).id);
   }
@@ -121,7 +126,7 @@ export async function gravarBoletimRda(sb: SupabaseClient, g: GravarBoletim) {
     nCurvas += 1;
   };
 
-  const campoH = e.mineral === "dolomita" ? "h_so_ca_mol_l" : "h_mol_l";
+  const campoH = "h_mol_l";   // a mesma [H⁺] da taxa principal
   const pontosH = r.pontos.filter((p) => p[campoH] != null).map((p) => ({ x: p.tempo_s, y: p[campoH] as number }));
   await inserirCurvaRda("[H⁺] × tempo (RDA)", "[H⁺]", "mol/L", pontosH);
 
@@ -143,8 +148,9 @@ export async function gravarBoletimRda(sb: SupabaseClient, g: GravarBoletim) {
       const am = amAtual as Record<string, unknown>;
       const permMd = g.permeabilidade_md ?? b?.permeabilidade_md ?? null;
       const patchAmostra: Record<string, unknown> = {
-        diametro_cm: e.diametro_cm || am.diametro_cm || null,
-        comprimento_cm: b?.comprimento_cm ?? am.comprimento_cm ?? null,
+        // dimensões do cadastro valem mais (o boletim costuma trazer o padrão do modelo: 3,81 × 1,5 cm); só preenche vazias
+        diametro_cm: am.diametro_cm ?? (e.diametro_cm || null),
+        comprimento_cm: am.comprimento_cm ?? b?.comprimento_cm ?? null,
         massa_seca_g: am.massa_seca_g ?? e.massa_antes_g ?? null,
         tipo_amostra: am.tipo_amostra || "disco",
         finalidade: am.finalidade || "RDA",

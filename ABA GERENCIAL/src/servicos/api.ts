@@ -921,6 +921,8 @@ export interface ModuloAcesso {
   concedido_em: string
   email: string
   nome: string | null
+  /** ternário: vê todos os projetos (migração 030) */
+  todos_projetos: boolean
 }
 
 function tratarErroModulo(error: unknown): Error {
@@ -935,10 +937,13 @@ function tratarErroModulo(error: unknown): Error {
 }
 
 export async function listarModulosAcesso(): Promise<ModuloAcesso[]> {
-  const { data, error } = await supabase
-    .from('modulos_acesso')
-    .select('usuario_id, modulo, papel, concedido_em, perfis!modulos_acesso_usuario_id_fkey(email, nome)')
-    .order('concedido_em', { ascending: false })
+  const colunas = 'usuario_id, modulo, papel, concedido_em, perfis!modulos_acesso_usuario_id_fkey(email, nome)'
+  let { data, error }: { data: unknown[] | null; error: { code?: string; message: string } | null } =
+    await supabase.from('modulos_acesso').select(`${colunas}, todos_projetos`).order('concedido_em', { ascending: false })
+  // banco ainda sem a 030: lê sem a coluna nova
+  if (error && error.code === '42703') {
+    ;({ data, error } = await supabase.from('modulos_acesso').select(colunas).order('concedido_em', { ascending: false }))
+  }
   if (error) {
     if (
       (error as { code?: string }).code === '42P01' ||
@@ -954,6 +959,7 @@ export async function listarModulosAcesso(): Promise<ModuloAcesso[]> {
       modulo: 'ternario'
       papel: 'leitor' | 'editor'
       concedido_em: string
+      todos_projetos?: boolean
       perfis: { email: string; nome: string | null } | Array<{ email: string; nome: string | null }> | null
     }>
   ).map((r) => {
@@ -965,6 +971,7 @@ export async function listarModulosAcesso(): Promise<ModuloAcesso[]> {
       concedido_em: r.concedido_em,
       email: pf?.email ?? '',
       nome: pf?.nome ?? null,
+      todos_projetos: r.todos_projetos === true,
     }
   })
 }
@@ -985,4 +992,55 @@ export async function revogarModulo(email: string, modulo: string): Promise<void
     p_modulo: modulo,
   })
   if (error) throw tratarErroModulo(error)
+}
+
+// ==========================================
+// 11. PROJETOS DO DIAGRAMA TERNÁRIO POR USUÁRIO (migração 030)
+// ==========================================
+export interface ProjetoTernario {
+  id: number
+  nome: string
+  criado_por: string | null
+  dono: string | null
+  n_diagramas: number
+}
+
+/** Todos os projetos do ternário (o administrador vê todos), com o dono e quantos diagramas têm. */
+export async function listarProjetosTernario(): Promise<ProjetoTernario[]> {
+  const { data, error } = await supabase
+    .from('ternario_projetos')
+    .select('id, nome, criado_por, perfis!ternario_projetos_criado_por_fkey(nome, email), ternario_diagramas(count)')
+    .order('posicao').order('id')
+  if (error) throw new Error(tratarErro(error))
+  return ((data ?? []) as unknown as Array<{
+    id: number; nome: string; criado_por: string | null
+    perfis: { nome: string | null; email: string } | Array<{ nome: string | null; email: string }> | null
+    ternario_diagramas: Array<{ count: number }> | null
+  }>).map((p) => {
+    const pf = Array.isArray(p.perfis) ? p.perfis[0] : p.perfis
+    return { id: Number(p.id), nome: p.nome, criado_por: p.criado_por, dono: pf ? pf.nome || pf.email : null, n_diagramas: Number(p.ternario_diagramas?.[0]?.count ?? 0) }
+  })
+}
+
+/** Projetos do ternário liberados para cada usuário: usuario_id -> ids. Vazio se a 030 ainda não foi aplicada. */
+export async function listarLiberacoesTernario(): Promise<Map<string, number[]>> {
+  const { data, error } = await supabase.from('ternario_projetos_acesso').select('usuario_id, projeto_id')
+  const mapa = new Map<string, number[]>()
+  if (error) {
+    if ((error as { code?: string }).code === '42P01' || /ternario_projetos_acesso/i.test(error.message)) return mapa
+    throw new Error(tratarErro(error))
+  }
+  for (const r of (data ?? []) as { usuario_id: string; projeto_id: number }[]) {
+    mapa.set(r.usuario_id, [...(mapa.get(r.usuario_id) ?? []), Number(r.projeto_id)])
+  }
+  return mapa
+}
+
+/** Define de uma vez os projetos do ternário de um usuário (só administrador). */
+export async function definirProjetosTernario(usuarioId: string, todos: boolean, projetos: number[]): Promise<void> {
+  const { error } = await supabase.rpc('definir_projetos_ternario', { p_usuario: usuarioId, p_todos: todos, p_projetos: projetos })
+  if (error) {
+    if ((error as { code?: string }).code === 'PGRST202') throw new Error('O banco ainda não tem a migração 030 (projetos do ternário por usuário)')
+    throw tratarErroModulo(error)
+  }
 }

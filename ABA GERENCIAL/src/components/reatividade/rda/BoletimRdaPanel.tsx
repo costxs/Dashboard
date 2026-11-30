@@ -157,7 +157,7 @@ export const BoletimRdaPanel: React.FC = () => {
 
   const grafico = useMemo(() => {
     if (!resultado) return null
-    const campo = mineral === 'dolomita' ? 'h_so_ca_mol_l' : 'h_mol_l'
+    const campo = 'h_mol_l' as const   // principal: calcita 2·Ca; dolomita Ca + Mg (ou 4·Ca sem Mg)
     const pts = resultado.pontos.filter((p) => p[campo] != null)
     const paraPonto = (p: (typeof pts)[number]): PontoRdaGrafico => ({
       x: p.tempo_s,
@@ -174,14 +174,14 @@ export const BoletimRdaPanel: React.FC = () => {
     const fora = pts.filter((p) => !p.usado).map(paraPonto)
     const pontosCompletos = pts.map(paraPonto)
     return { usados, fora, pontosCompletos, reta: reta(usados.map((p) => p.x), usados.map((p) => p.y)) }
-  }, [resultado, mineral])
+  }, [resultado])
 
   // conferência com o que a planilha calculou
   const conferencia = useMemo(() => {
     if (!boletim || !resultado) return []
     const p = boletim.planilha
     const itens: [string, number | null | undefined, number | null][] = mineral === 'dolomita'
-      ? [['TR só Ca', p.taxa_so_ca ?? p.taxa, resultado.taxa_so_ca], ['TR Ca + Mg', p.taxa_ca_mg, resultado.taxa_ca_mg]]
+      ? [['TR só Ca', p.taxa_so_ca ?? (p.taxa_ca_mg == null ? p.taxa : null), resultado.taxa_so_ca], ['TR Ca + Mg', p.taxa_ca_mg, resultado.taxa_ca_mg]]
       : [['TR', p.taxa, resultado.taxa_reacao]]
     itens.push(['C₀ (mol/L)', p.c0_mol_l, c0], ['Área corrigida (cm²)', p.area_corrigida_cm2, resultado.area_corrigida_cm2])
     return itens.filter(([, a, b]) => a != null && b != null).map(([rot, a, b]) => ({ rot, planilha: a as number, sistema: b as number, difere: Math.abs((b as number) - (a as number)) / Math.abs(a as number) > 0.001 }))
@@ -324,6 +324,35 @@ export const BoletimRdaPanel: React.FC = () => {
   const podeGravar = !!entrada && !!resultado && !temErro(resultado.avisos) && !!amostra && !!idSistema && !!lerNumero(f.rotacao_rpm)
   const sistemaEscolhido = sistemas.find((s) => s.id_sistema === idSistema)
 
+  // série no padrão das planilhas do laboratório: "SD HAc 45", "IL HCl 65"
+  const litologiaDisco = amostra?.litologia ?? novoDisco.litologia ?? null
+  const sugestaoSerie = useMemo(() => {
+    const T = lerNumero(f.temperatura_c)
+    const fl = (f.fluido || sistemaEscolhido?.componente_1 || '').toLowerCase()
+    const acido = /ac[eé]tic/.test(fl) ? 'HAc' : /clor/.test(fl) ? 'HCl' : /f[oó]rmic/.test(fl) ? 'HCOOH' : ''
+    const sigla = siglaRocha(litologiaDisco)
+    return sigla && acido && T != null ? `${sigla} ${acido} ${num(T, 0)}` : ''
+  }, [f.temperatura_c, f.fluido, sistemaEscolhido, litologiaDisco])
+  useEffect(() => {
+    if (sugestaoSerie) setF((x) => (x.serie ? x : { ...x, serie: sugestaoSerie }))
+  }, [sugestaoSerie])
+
+  // o boletim e o cadastro do disco concordam?
+  const conflitos = useMemo(() => {
+    const out: { severidade: 'AVISO'; mensagem: string }[] = []
+    if (!amostra?.litologia) return out
+    const lit = amostra.litologia.toLowerCase()
+    const doBoletim = boletim?.litologia_texto?.trim()
+    if (doBoletim && !lit.includes(doBoletim.toLowerCase().split(/\s+/)[0]))
+      out.push({ severidade: 'AVISO', mensagem: `O boletim é de "${doBoletim}", mas o disco ${amostra.codigo} está cadastrado como ${amostra.litologia}. Confira o código do disco ou corrija o cadastro da amostra antes de gravar.` })
+    const ehDolomita = /dolom/.test(lit)
+    if (ehDolomita && mineral === 'calcita')
+      out.push({ severidade: 'AVISO', mensagem: `O disco está cadastrado como ${amostra.litologia}, mas o cálculo está como calcita (2 H⁺ por Ca).` })
+    if (!ehDolomita && /lime|calc|indiana|coquin/.test(lit) && mineral === 'dolomita')
+      out.push({ severidade: 'AVISO', mensagem: `O disco está cadastrado como ${amostra.litologia}, mas o cálculo está como dolomita.` })
+    return out
+  }, [amostra, boletim, mineral])
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center gap-2">
@@ -378,6 +407,7 @@ export const BoletimRdaPanel: React.FC = () => {
             )}
           </div>
         </div>
+        {conflitos.length > 0 && <div className="mt-4"><ListaAvisos avisos={conflitos} /></div>}
         {f.codigo.trim() && !procurando && !amostra && (
           <div className="mt-4 rounded-[10px] border border-dashed border-[var(--color-orange)] p-4">
             <p className="m-0 mb-3 text-[13px] text-[var(--color-neutral-700)]">O disco <strong>{f.codigo.trim().toUpperCase()}</strong> não está no banco de amostras. Criar como disco (finalidade RDA)?</p>
@@ -407,7 +437,8 @@ export const BoletimRdaPanel: React.FC = () => {
           <Input label="Rotação" unidade="rpm" value={f.rotacao_rpm} onChange={set('rotacao_rpm')} obrigatorio />
           <Input label="Pressão" unidade="psi" value={f.pressao_psi} onChange={set('pressao_psi')} />
           <Input label="Volume de ácido" unidade="mL" value={f.volume_acido_ml} onChange={set('volume_acido_ml')} />
-          <Input label="Série" value={f.serie} onChange={set('serie')} list="rda-series-sugestoes" placeholder="IL HAc 10% 45 °C" />
+          <Input label="Série" value={f.serie} onChange={set('serie')} list="rda-series-sugestoes" placeholder={sugestaoSerie || 'SD HAc 45'}
+            ajuda={sugestaoSerie && f.serie !== sugestaoSerie ? `padrão do laboratório: ${sugestaoSerie}` : 'rocha · ácido · temperatura'} />
           <Input label="Diâmetro" unidade="cm" value={f.diametro_cm} onChange={set('diametro_cm')} obrigatorio />
           <Input label="Comprimento" unidade="cm" value={f.comprimento_cm} onChange={set('comprimento_cm')} />
           <Input label="Porosidade φ" unidade="%" value={f.porosidade_pct} onChange={set('porosidade_pct')} />
@@ -475,7 +506,7 @@ export const BoletimRdaPanel: React.FC = () => {
                     {mineral === 'dolomita' && <td className="text-right"><input className="input !py-1 w-24 text-right" value={l.mg} onChange={muda('mg')} /></td>}
                     <td className="text-right font-mono">{num(p?.ca_mol_l, 6)}</td>
                     {mineral === 'dolomita' && <td className="text-right font-mono">{num(p?.mg_mol_l, 6)}</td>}
-                    <td className="text-right font-mono">{num(mineral === 'dolomita' ? p?.h_so_ca_mol_l : p?.h_mol_l, 5)}{p && !p.usado ? ' (fora)' : ''}</td>
+                    <td className="text-right font-mono">{num(p?.h_mol_l, 5)}{p && !p.usado ? ' (fora)' : ''}</td>
                     <td><button type="button" className="btn-icone" title="Remover" onClick={() => setLinhas((ls) => ls.filter((_, j) => j !== i))}><Trash2 size={14} /></button></td>
                   </tr>
                 )
@@ -494,8 +525,8 @@ export const BoletimRdaPanel: React.FC = () => {
           <div className="space-y-5">
             <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
               {mineral === 'dolomita' ? <>
-                <CartaoNumero rotulo="TR só Ca (principal)" valor={cient(resultado.taxa_so_ca)} detalhe="mol/(cm²·s), 4 H⁺ por Ca" destaque />
-                <CartaoNumero rotulo="TR Ca + Mg" valor={cient(resultado.taxa_ca_mg)} detalhe="mol/(cm²·s)" />
+                <CartaoNumero rotulo={resultado.taxa_ca_mg != null ? 'TR Ca + Mg (principal)' : 'TR só Ca (principal, sem Mg)'} valor={cient(resultado.taxa_reacao)} detalhe="mol/(cm²·s), a usada nas séries" destaque />
+                {resultado.taxa_ca_mg != null && <CartaoNumero rotulo="TR só Ca" valor={cient(resultado.taxa_so_ca)} detalhe="mol/(cm²·s), 4 H⁺ por Ca (conferência)" />}
               </> : <CartaoNumero rotulo="TR" valor={cient(resultado.taxa_reacao)} detalhe="mol/(cm²·s)" destaque />}
               <CartaoNumero rotulo="R² [H⁺] × t" valor={num(resultado.r2_h, 4)} detalhe={`${resultado.n_pontos} pontos`} />
               <CartaoNumero rotulo="Área corrigida" valor={num(resultado.area_corrigida_cm2, 4)} detalhe={`cm² (sem correção: ${num(resultado.area_cm2, 4)})`} />
@@ -523,7 +554,7 @@ export const BoletimRdaPanel: React.FC = () => {
                 fora={grafico.fora}
                 pontosCompletos={grafico.pontosCompletos}
                 reta={grafico.reta}
-                rotuloY={mineral === 'dolomita' ? '[H⁺] só Ca (mol/L)' : '[H⁺] (mol/L)'}
+                rotuloY={mineral === 'dolomita' ? (resultado.taxa_ca_mg != null ? '[H⁺] Ca + Mg (mol/L)' : '[H⁺] só Ca (mol/L)') : '[H⁺] (mol/L)'}
                 c0MolL={entrada?.c0_mol_l ?? null}
                 taxaReacao={resultado.taxa_reacao}
                 r2={resultado.r2_h}
@@ -573,4 +604,11 @@ function c0DoBoletimDiferente(b: BoletimLido) {
   const c = b.entrada?.c0_mol_l
   if (c == null || b.conc_wt_pct == null || !b.massa_molar_fluido || !b.densidade_g_ml) return c != null
   return Math.abs(concentracaoInicialMolL(b.conc_wt_pct, b.massa_molar_fluido, b.densidade_g_ml) - c) / c > 1e-9
+}
+
+/** "Silurian Dolomite" -> "SD", "Indiana Limestone" -> "IL", "Coquina" -> "COQ" (siglas das abas das planilhas) */
+function siglaRocha(litologia: string | null | undefined): string {
+  const p = (litologia ?? '').trim().split(/\s+/).filter(Boolean)
+  if (!p.length) return ''
+  return p.length === 1 ? p[0].slice(0, 3).toUpperCase() : p.map((x) => x[0]).join('').toUpperCase()
 }

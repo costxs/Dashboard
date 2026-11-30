@@ -572,7 +572,7 @@ export const GraficoOriginHTempo: React.FC<PropsGraficoOriginHTempo> = ({
           <span className="mr-1 text-[11px] font-bold uppercase tracking-wider text-[var(--color-neutral-600)]">Eixo Y:</span>
           {(
             [
-              ["h", mineral === "dolomita" ? "[H⁺] só Ca (mol/L)" : "[H⁺] (mol/L)", true],
+              ["h", mineral === "dolomita" ? (temMg ? "[H⁺] Ca + Mg (mol/L)" : "[H⁺] só Ca (mol/L)") : "[H⁺] (mol/L)", true],
               ["delta_h_mmol", "Δ[H⁺] consumido (mmol/L)", temDeltaH],
               ["ca_mmol", "[Ca²⁺] (mmol/L)", temCa],
               ["mg_mmol", "[Mg²⁺] (mmol/L)", temMg],
