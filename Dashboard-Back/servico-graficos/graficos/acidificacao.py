@@ -385,6 +385,21 @@ def _eixos_virgula(ax, casas_x=2, casas_y=2):
     ax.yaxis.set_major_formatter(plt.FuncFormatter(lambda v, _: _fmt(v, casas_y)))
 
 
+def _eixo_x_tempo(ax, marcas=6):
+    """Eixo do tempo legível: no máximo ~`marcas` marcas e só as casas que o passo pede
+    (2000, 2200… em vez de 2000,00, 2200,00…, que se sobrepunham)."""
+    from matplotlib.ticker import MaxNLocator
+    loc = MaxNLocator(nbins=marcas, steps=[1, 2, 2.5, 5, 10])
+    ax.xaxis.set_major_locator(loc)
+
+    def rotulo(v, _):
+        tk = ax.get_xticks()
+        passo = abs(tk[1] - tk[0]) if len(tk) > 1 else 1.0
+        casas = next((c for c in range(4) if abs(round(passo, c) - passo) <= 1e-9 * max(1.0, passo)), 3)
+        return _fmt(v, casas)
+    ax.xaxis.set_major_formatter(plt.FuncFormatter(rotulo))
+
+
 _CACHE_DADOS: dict[tuple[str, str, str], Dados] = {}
 
 
@@ -489,6 +504,7 @@ def _grafico(d: Dados, fases: list[FaseAcid], p: PedidoAcid, qual: str, formato:
                 _eixos_virgula(ax2)
                 h2, l2 = ax2.get_legend_handles_labels()
             _eixos_virgula(ax)
+            _eixo_x_tempo(ax, 10 if larg >= 24 else 6)
             h1, l1 = ax.get_legend_handles_labels()
             # com a vazão a legenda fica no alto (o ΔP deixa espaço); sem ela, onde não cobrir a curva
             # com a vazão, a legenda fica no eixo da direita (desenhado por último): assim a curva tracejada não passa por cima
@@ -543,12 +559,15 @@ def _grafico(d: Dados, fases: list[FaseAcid], p: PedidoAcid, qual: str, formato:
                 jan = d.janela(f)
                 ax.plot([d.tx(l) for l in jan], [d.v(l, "dp") for l in jan], color=cores[f.ordem], lw=lw * 0.6,
                         label=_legenda(f, p.temperatura_rotulo))
+            xs = [d.tx(l) for f in pos for l in d.janela(f)]
+            if xs and max(xs) > min(xs):
+                ax.set_xlim(min(xs), max(xs))
             ax.set_xlabel(f"Time ({d.rot_t})"); ax.set_ylabel("DP (psi)")
             if cfg.dp_max:
                 ax.set_ylim(cfg.dp_min, cfg.dp_max)
             elif cfg.dp_min:
                 ax.set_ylim(bottom=cfg.dp_min)
-            acabamento(ax); _eixos_virgula(ax)
+            acabamento(ax); _eixos_virgula(ax); _eixo_x_tempo(ax)
             leg = _legenda_em(ax, cfg, qual, loc="upper right")
         fig.tight_layout()
         # recorte "tight" calculado aqui (o mesmo que o savefig faria) para dizer à tela onde ficaram os eixos e a legenda
