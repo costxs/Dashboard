@@ -28,9 +28,10 @@ router = APIRouter(prefix="/acidificacao", tags=["acidificação"])
 
 CURVA_TEMPO = "ΔP × tempo (acidificação)"
 _http_salva = httpx.Client(verify=VERIFICAR, timeout=20)
-_cache_montar: dict[int, tuple[float, "DadosSalvos", list[acid.FaseAcid], acid.PedidoAcid]] = {}
+# Chave do cache = (token, analise_id): nunca servir dados de um usuário para outro (ou para quem não tem token)
+_cache_montar: dict[tuple[str, int], tuple[float, "DadosSalvos", list[acid.FaseAcid], acid.PedidoAcid]] = {}
 # config_graficos de cada ensaio lido (fonte, cores, legendas e posição da legenda escolhidas no tratamento)
-_config_graficos: dict[int, Optional[dict]] = {}
+_config_graficos: dict[tuple[str, int], Optional[dict]] = {}
 
 
 class PedidoSalvo(BaseModel):
@@ -54,26 +55,23 @@ class DadosSalvos(acid.Dados):
 
 
 def _ler(token: str, caminho: str, params: dict) -> list[dict]:
-    """GET no PostgREST; tenta com o token do usuário ou com a chave secreta do servidor."""
+    """GET no PostgREST SEMPRE com o token de quem pede: o RLS do banco decide o que cada um vê.
+
+    A chave secreta (service_role) nunca é usada aqui — ela passa por cima do RLS e vazaria
+    dados entre projetos/empresas. Sem token válido, não há leitura.
+    """
     url = os.getenv("SUPABASE_URL", "").rstrip("/")
-    sec = os.getenv("SUPABASE_SECRET_KEY", "")
     anon = os.getenv("SUPABASE_ANON_KEY", "")
     if not url:
         raise HTTPException(503, "o backend está sem SUPABASE_URL")
-    
-    # Se temos secret key no backend, usamos ela diretamente para contornar problemas de token expirado/sem RLS
-    chave_gateway = sec or anon
-    auth_header = f"Bearer {sec}" if sec else f"Bearer {token}"
-    cab = {"apikey": chave_gateway, "Authorization": auth_header}
-    
+    if not token:
+        raise HTTPException(401, "sessão inválida ou expirada")
+
+    cab = {"apikey": anon, "Authorization": f"Bearer {token}"}
     linhas: list[dict] = []
     while True:
         r = _http_salva.get(f"{url}/rest/v1/{caminho}", params=params,
                             headers={**cab, "Range-Unit": "items", "Range": f"{len(linhas)}-{len(linhas) + 999}"})
-        if r.status_code == 401 and sec and auth_header != f"Bearer {sec}":
-            cab = {"apikey": sec, "Authorization": f"Bearer {sec}"}
-            r = _http_salva.get(f"{url}/rest/v1/{caminho}", params=params,
-                                headers={**cab, "Range-Unit": "items", "Range": f"{len(linhas)}-{len(linhas) + 999}"})
         if r.status_code == 401:
             raise HTTPException(401, "sessão inválida ou expirada")
         if r.status_code >= 300:
@@ -86,7 +84,7 @@ def _ler(token: str, caminho: str, params: dict) -> list[dict]:
 
 def montar(token: str, analise_id: int) -> tuple[DadosSalvos, list[acid.FaseAcid], acid.PedidoAcid]:
     agora = time.monotonic()
-    em_cache = _cache_montar.get(analise_id)
+    em_cache = _cache_montar.get((token, analise_id))
     if em_cache and em_cache[0] > agora:
         return em_cache[1], em_cache[2], em_cache[3].model_copy(deep=True)
     campos = "id,amostra_id,volume_poroso_usado_cm3,volume_morto_cm3,temperatura_c,pvbt,breakthrough"
@@ -127,12 +125,12 @@ def montar(token: str, analise_id: int) -> tuple[DadosSalvos, list[acid.FaseAcid
         temperatura_rotulo=f"T{round(float(temp))}" if temp is not None else None,
         fases=fases,
     )
-    _config_graficos[analise_id] = cf.get("config_graficos")
+    _config_graficos[(token, analise_id)] = cf.get("config_graficos")
     if not pedido.volume_poroso_cm3:
         raise HTTPException(404, "o ensaio não tem o volume poroso gravado")
-    if len(_cache_montar) >= 16:
+    if len(_cache_montar) >= 64:
         _cache_montar.pop(next(iter(_cache_montar)))
-    _cache_montar[analise_id] = (agora + 120.0, dados, fases, pedido.model_copy(deep=True))
+    _cache_montar[(token, analise_id)] = (agora + 120.0, dados, fases, pedido.model_copy(deep=True))
     return dados, fases, pedido
 
 
@@ -142,12 +140,12 @@ def grafico_salvo(p: PedidoSalvo, authorization: Optional[str] = Header(default=
     token = ""
     if authorization and authorization.lower().startswith("bearer "):
         token = authorization.split(" ", 1)[1]
-    sec = os.getenv("SUPABASE_SECRET_KEY", "")
-    if not token and not (os.getenv("MODO_DEV") == "1" or sec):
+    # sem login não há gráfico (nem com MODO_DEV, nem com a secret key): o RLS precisa do token de quem pede
+    if not token:
         raise HTTPException(401, "faça login para ver os gráficos")
-    dados, fases, pedido = montar(token or sec or "", p.analise_id)
+    dados, fases, pedido = montar(token, p.analise_id)
     # o gráfico sai como a pessoa deixou no tratamento (fonte, cores, legendas, posição da legenda)
-    pedido.config, fases = acid.config_salva(_config_graficos.get(p.analise_id), fases, p.formato, p.dpi)
+    pedido.config, fases = acid.config_salva(_config_graficos.get((token, p.analise_id)), fases, p.formato, p.dpi)
     pedido.fases = fases
     try:
         img, tipo = acid._grafico(dados, sorted(fases, key=lambda f: f.ordem), pedido, p.qual, p.formato, p.dpi)

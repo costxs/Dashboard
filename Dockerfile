@@ -32,11 +32,16 @@ RUN printf 'server {\n\
     # index.html sempre revalida: cada deploy aparece sem precisar limpar o cache\n\
     location / {\n\
         add_header Cache-Control "no-cache, must-revalidate" always;\n\
+        add_header X-Frame-Options "SAMEORIGIN" always;\n\
+        add_header X-Content-Type-Options "nosniff" always;\n\
+        add_header Referrer-Policy "strict-origin-when-cross-origin" always;\n\
+        add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;\n\
         try_files $uri /index.html;\n\
     }\n\
     # arquivos do build têm hash no nome: podem ficar em cache por 1 ano\n\
     location /assets/ {\n\
         add_header Cache-Control "public, max-age=31536000, immutable" always;\n\
+        add_header X-Content-Type-Options "nosniff" always;\n\
         try_files $uri =404;\n\
     }\n\
 }\n' > /etc/nginx/conf.d/default.conf

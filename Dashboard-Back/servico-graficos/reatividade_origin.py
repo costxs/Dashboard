@@ -133,6 +133,17 @@ class PedidoExportarExcel(BaseModel):
     pontos: List[PontoExcel] = Field(default_factory=list)
 
 
+def _sc(v):
+    """Neutraliza injeção de fórmula (CSV/Formula Injection) em texto de célula do Excel.
+
+    Se o texto começa com = + - @ ou tab/CR, prefixa um apóstrofo para o Excel tratar como texto,
+    nunca como fórmula. Valores que não são texto passam intactos.
+    """
+    if isinstance(v, str) and v and v[0] in ("=", "+", "-", "@", "\t", "\r"):
+        return "'" + v
+    return v
+
+
 def _r2_seguro(x: np.ndarray, y: np.ndarray) -> float:
     if len(x) < 2 or np.std(x) == 0 or np.std(y) == 0:
         return 0.0
@@ -406,9 +417,9 @@ def _gerar_excel_reatividade(pedido: PedidoExportarExcel) -> bytes:
     ws1.merge_cells("A3:C3")
 
     meta_rows = [
-        ("Código do Ensaio", pedido.codigo or "REA-XXXX"),
-        ("Amostra", pedido.amostra_codigo or ""),
-        ("Sistema Ácido", pedido.sistema_acido or ""),
+        ("Código do Ensaio", _sc(pedido.codigo or "REA-XXXX")),
+        ("Amostra", _sc(pedido.amostra_codigo or "")),
+        ("Sistema Ácido", _sc(pedido.sistema_acido or "")),
         ("Geometria", pedido.geometria),
         ("Modalidade", pedido.modalidade),
         ("Litologia", pedido.litologia),
@@ -449,7 +460,7 @@ def _gerar_excel_reatividade(pedido: PedidoExportarExcel) -> bytes:
     for idx, s in enumerate(sondagens_lista[:9], start=6):
         vals = [
             f"Teste {s.ordem}",
-            s.codigo_mini_plug or "",
+            _sc(s.codigo_mini_plug or ""),
             s.massa_inicial_g if s.massa_inicial_g > 0 else None,
             s.tempo_contato_min,
             s.massa_final_g if s.massa_final_g > 0 else None,
@@ -489,7 +500,7 @@ def _gerar_excel_reatividade(pedido: PedidoExportarExcel) -> bytes:
                 f"T{est}",
                 p.fracao_t50 if p else frac,
                 nomes_rep[rep],
-                (p.codigo_mini_plug or "") if p else "",
+                _sc((p.codigo_mini_plug or "") if p else ""),
                 p.massa_inicial_g if p else None,
                 p.massa_final_g if p else None,
                 p.fator_diluicao_ca if p and p.fator_diluicao_ca is not None else 2250,
