@@ -19,7 +19,8 @@ ENV VITE_SUPABASE_URL=$VITE_SUPABASE_URL \
     VITE_URL_GRAFICOS=$VITE_URL_GRAFICOS \
     VITE_URL_DASHBOARD=$VITE_URL_DASHBOARD
 
-RUN npm run build
+# Só o Vite: o tsc -b passa de 512 MB e estourava a memória do servidor (a checagem de tipos roda antes do push)
+RUN npm run build:servidor
 
 # Production stage (Nginx com suporte a rotas SPA do React Router)
 FROM nginx:alpine
