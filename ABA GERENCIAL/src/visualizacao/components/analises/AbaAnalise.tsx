@@ -27,6 +27,8 @@ export function AbaAnalise(p: {
   extra?: ReactNode;
   /** bloco no topo da aba, mostrado mesmo sem registros (ex.: permeabilidade do coreflood) */
   antes?: ReactNode;
+  /** sem registros, não mostra o aviso de aba vazia (o bloco `antes` já tem conteúdo) */
+  ocultarVazio?: boolean;
 }) {
   const { cfg } = p;
   const registros = useConsulta(() => listarRegistros(cfg, p.amostraId), [cfg, p.amostraId]);
@@ -83,8 +85,10 @@ export function AbaAnalise(p: {
     return (
       <div className="flex flex-col gap-6">
         {p.antes}
-        <EmptyState message={`Nenhum registro de ${cfg.titulo.toLowerCase()} para esta amostra.`}
-        acao={p.podeEditar && <button className="btn btn-primary" onClick={() => setEditando("novo")}><Plus size={14} /> Lançar {cfg.titulo.toLowerCase()}</button>} />
+        {!p.ocultarVazio && (
+          <EmptyState message={`Nenhum registro de ${cfg.titulo.toLowerCase()} para esta amostra.`}
+          acao={p.podeEditar && <button className="btn btn-primary" onClick={() => setEditando("novo")}><Plus size={14} /> Lançar {cfg.titulo.toLowerCase()}</button>} />
+        )}
         {p.extra}
       </div>
     );

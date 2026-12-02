@@ -214,12 +214,10 @@ export function SampleDetailPage() {
 
   const ensaiosReatT50 = reatividadeT50.dados ?? [];
   const imagens = imagensFicha.dados ?? [];
-  // n_reatividade soma os ensaios de dissolução; eles aparecem na aba RDA
+  // n_reatividade já soma os ensaios de dissolução estática, que aparecem nesta mesma aba
   const contagem = (chave: string, n: number) =>
-    chave === "reatividade" ? Math.max(0, n - ensaiosReatT50.length)
-      : chave === "rda" ? n + ensaiosReatT50.length
-      // amostra só com imagens, sem ensaio de micro-CT lançado, também abre a aba
-      : chave === "microct" ? n || imagens.length
+    // amostra só com imagens, sem ensaio de micro-CT lançado, também abre a aba
+    chave === "microct" ? n || imagens.length
       : n;
   const todas = ANALISES.map((cfg) => ({
     key: cfg.chave,
@@ -289,14 +287,14 @@ export function SampleDetailPage() {
         {activeTab === "microct" && imagens.length > 0 && (
           <div className="mb-7"><ImagensDaAmostra imagens={imagens} codigo={a.codigo} /></div>
         )}
-        {activeTab === "rda" && ensaiosReatT50.length > 0 && (
-          <div className="mb-7"><ReatividadeT50DaAmostra ensaios={ensaiosReatT50} /></div>
-        )}
         {cfgAtiva && <AbaAnalise key={cfgAtiva.chave} cfg={cfgAtiva} amostraId={a.id} podeEditar={false} aoMudar={amostra.recarregar}
           amostra={{ finalidade: a.finalidade, status: a.status, codigo: a.codigo, comprimento_cm: a.comprimento_cm, diametro_cm: a.diametro_cm }} controle={controle.dados ?? null}
           antes={cfgAtiva.chave === "coreflooding"
             ? <PermeabilidadeCoreflood amostraId={a.id} amostra={{ codigo: a.codigo, comprimento_cm: a.comprimento_cm, diametro_cm: a.diametro_cm }} />
-            : undefined}
+            : cfgAtiva.chave === "reatividade" && ensaiosReatT50.length > 0
+              ? <ReatividadeT50DaAmostra ensaios={ensaiosReatT50} />
+              : undefined}
+          ocultarVazio={cfgAtiva.chave === "reatividade" && ensaiosReatT50.length > 0}
           extra={cfgAtiva.chave === "coreflooding" ? <PvbtDaAmostra amostraId={a.id} codigo={a.codigo} />
             : cfgAtiva.chave === "rda" ? <RdaDaAmostra codigo={a.codigo} projetoId={a.projeto_id} litologia={a.litologia} /> : undefined} />}
       </div>

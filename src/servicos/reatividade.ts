@@ -270,6 +270,7 @@ export async function buscarGraficoReatividadeOrigin(
             y_medias_pct: [...zero, ...validos.map((s) => s.perda_media_pct)],
             y_desvios_pct: [...zero, ...validos.map((s) => s.perda_dp_pct)],
             incluir_zero_na_reta: Boolean(cfg.partir_do_zero),
+            forcar_origem: Boolean(cfg.partir_do_zero),
           },
         ],
         estilo: { ...estilo, eixos_do_zero: Boolean(cfg.partir_do_zero) },

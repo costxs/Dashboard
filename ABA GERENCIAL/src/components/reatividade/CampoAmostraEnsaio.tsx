@@ -153,7 +153,7 @@ export const CampoAmostraEnsaio: React.FC<{
             </span>
           ) : (
             <span className={destaque ? 'text-red-700 font-semibold' : 'text-[var(--color-neutral-600)]'}>
-              Obrigatória: os resultados e gráficos ficam gravados nela, na aba RDA.
+              Obrigatória: os resultados e gráficos ficam gravados nela, na aba Reatividade estática.
             </span>
           )}
           {erro && <p className="m-0 mt-1 text-red-700">{erro}</p>}

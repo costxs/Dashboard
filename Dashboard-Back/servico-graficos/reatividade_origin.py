@@ -67,6 +67,8 @@ class SeriePerdaMassa(BaseModel):
     y_medias_pct: List[float]
     y_desvios_pct: List[float]
     incluir_zero_na_reta: bool = False
+    # "Partir do 0": reta forçada pela origem (y = m·x, intercepto nulo)
+    forcar_origem: bool = False
 
 
 class PedidoGraficoPerdaMassa(BaseModel):
@@ -266,7 +268,14 @@ def gerar_grafico_perda_massa(pedido: PedidoGraficoPerdaMassa):
         x_fit, y_fit = x[mask], y[mask]
 
         rotulo = s.nome
-        if pedido.estilo.mostrar_reta_ajuste and len(x_fit) >= 2 and np.std(x_fit) > 0:
+        if s.forcar_origem and pedido.estilo.mostrar_reta_ajuste and np.sum(x_fit * x_fit) > 0:
+            m = float(np.sum(x_fit * y_fit) / np.sum(x_fit * x_fit))
+            sq_tot = float(np.sum((y_fit - y_fit.mean()) ** 2))
+            r2 = max(0.0, 1 - float(np.sum((y_fit - m * x_fit) ** 2)) / sq_tot) if sq_tot > 0 else 0.0
+            x_reta = np.array([0.0, float(x_fit.max())])
+            ax.plot(x_reta, m * x_reta, s.estilo_linha, color=s.cor, lw=1.5)
+            rotulo = f"{s.nome} (y = {m:.4g}x, $R^2$ = {r2:.4f})"
+        elif pedido.estilo.mostrar_reta_ajuste and len(x_fit) >= 2 and np.std(x_fit) > 0:
             m, n = np.polyfit(x_fit, y_fit, 1)
             r2 = _r2_seguro(x_fit, y_fit)
             ax.plot(x_fit, m * x_fit + n, s.estilo_linha, color=s.cor, lw=1.5)

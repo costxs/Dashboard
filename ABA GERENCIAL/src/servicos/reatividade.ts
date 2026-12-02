@@ -327,6 +327,8 @@ export interface SeriePerdaMassaPayload {
   y_medias_pct: number[]
   y_desvios_pct: number[]
   incluir_zero_na_reta?: boolean
+  /** Reta forçada pela origem (y = m·x) — opção "Partir do 0" */
+  forcar_origem?: boolean
 }
 
 export function gerarGraficoPerdaMassaBlob(

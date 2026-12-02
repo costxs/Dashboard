@@ -1,6 +1,6 @@
 import React, { useEffect } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { BookOpen, Disc, FlaskConical, Library } from 'lucide-react'
+import { BookOpen, Disc, Droplets, FlaskConical, Library } from 'lucide-react'
 import { Card, CabecalhoPagina } from '../components/UI'
 import { DissolucaoEstaticaPanel } from '../components/reatividade/DissolucaoEstaticaPanel'
 import { SecaoMiniplugsEstatica } from '../components/reatividade/SecaoMiniplugsEstatica'
@@ -8,12 +8,14 @@ import { BoletimRdaPanel } from '../components/reatividade/rda/BoletimRdaPanel'
 import { SeriesRdaPanel } from '../components/reatividade/rda/SeriesRdaPanel'
 import { ViscosidadeFluidoPanel } from '../components/reatividade/rda/ViscosidadeFluidoPanel'
 import { SubAbas } from '../components/reatividade/rda/comum'
+import { HlbHldPanel, SECOES_HLBHLD, type SecaoHlbHld } from '../components/reatividade/hlbhld/HlbHldPanel'
 
-// REATIVIDADE: três abas, cada uma com as suas seções.
+// REATIVIDADE: quatro abas, cada uma com as suas seções.
 //   Dissolução estática  › Ensaio t₅₀ (triplicata) | Miniplugs
 //   Dissolução dinâmica (RDA) › Boletim de disco | Séries e coeficiente de difusão | Viscosidade do fluido
 //   Literatura (a base publicada fica em Publicações; aqui só o atalho)
-type Aba = 'dissolucao-estatica' | 'rda' | 'literatura'
+//   HLB / HLD › Formulação HLB | Cenário HLD | Catálogo de tensoativos
+type Aba = 'dissolucao-estatica' | 'rda' | 'literatura' | 'hlb-hld'
 type SecaoEstatica = 't50' | 'miniplugs'
 type SecaoRda = 'boletim' | 'series' | 'viscosidade'
 
@@ -21,6 +23,7 @@ const ABAS: { k: Aba; rotulo: string; icone: React.ElementType }[] = [
   { k: 'dissolucao-estatica', rotulo: 'Dissolução estática', icone: FlaskConical },
   { k: 'rda', rotulo: 'Dissolução dinâmica (RDA)', icone: Disc },
   { k: 'literatura', rotulo: 'Literatura', icone: Library },
+  { k: 'hlb-hld', rotulo: 'HLB / HLD', icone: Droplets },
 ]
 const SECOES_ESTATICA: [SecaoEstatica, string][] = [['t50', 'Ensaio t₅₀ (triplicata)'], ['miniplugs', 'Miniplugs']]
 const SECOES_RDA: [SecaoRda, string][] = [['boletim', 'Boletim de disco'], ['series', 'Séries e coeficiente de difusão'], ['viscosidade', 'Viscosidade do fluido']]
@@ -33,6 +36,7 @@ export const ReatividadePage: React.FC = () => {
   const secao = params.get('secao')
   const secaoEstatica: SecaoEstatica = SECOES_ESTATICA.some(([k]) => k === secao) ? (secao as SecaoEstatica) : 't50'
   const secaoRda: SecaoRda = SECOES_RDA.some(([k]) => k === secao) ? (secao as SecaoRda) : 'boletim'
+  const secaoHlb: SecaoHlbHld = SECOES_HLBHLD.some(([k]) => k === secao) ? (secao as SecaoHlbHld) : 'hlb'
 
   useEffect(() => { try { localStorage.setItem(CHAVE, aba) } catch { /* sem localStorage */ } }, [aba])
 
@@ -41,7 +45,7 @@ export const ReatividadePage: React.FC = () => {
       <CabecalhoPagina
         selo="LC PETRO"
         titulo="Reatividade"
-        subtitulo="Dissolução estática (t₅₀ e miniplugs), dissolução dinâmica em disco rotativo (taxa de reação e coeficiente de difusão) e a literatura."
+        subtitulo="Dissolução estática (t₅₀ e miniplugs), dissolução dinâmica em disco rotativo (taxa de reação e coeficiente de difusão), a literatura e o HLB / HLD dos tensoativos."
       />
 
       <div className="flex flex-wrap gap-6 border-b border-[var(--color-neutral-300)]">
@@ -76,6 +80,8 @@ export const ReatividadePage: React.FC = () => {
           {secaoRda === 'viscosidade' && <ViscosidadeFluidoPanel />}
         </div>
       )}
+
+      {aba === 'hlb-hld' && <HlbHldPanel secao={secaoHlb} aoMudarSecao={(s) => setParams({ aba, secao: s })} />}
 
       {aba === 'literatura' && (
         <Card titulo="Literatura de reatividade" icone={<BookOpen size={18} />}

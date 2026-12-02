@@ -347,11 +347,21 @@ export interface ConfigGraficoReatividade {
   legend_xy?: [number, number]
   legend_frame?: boolean
   legend_fontsize?: number
+  /** nº de colunas da caixa de legenda (1..4) */
+  legend_ncol?: number
   font_family?: 'Arial' | 'Times New Roman' | 'Calibri' | 'DejaVu Sans'
+  /** tamanho da fonte base (eixos/títulos), 6..24 pt */
+  font_size?: number
   show_error_bars?: boolean
   show_trendline?: boolean
   /** perda de massa: inclui o ponto (0, 0) e os eixos começam em 0 */
   partir_do_zero?: boolean
+  /** títulos personalizados; vazio = usa o padrão do backend */
+  titulo?: string
+  eixo_x?: string
+  eixo_y?: string
+  /** cores das séries do gráfico de Perda de Massa (sobrepõe o padrão) */
+  cores_series?: string[]
 }
 
 export type GeometriaReatividade = 'mini_plug' | 'disco'

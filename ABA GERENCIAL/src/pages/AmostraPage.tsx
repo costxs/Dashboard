@@ -256,12 +256,8 @@ export const AmostraPage: React.FC = () => {
     chave: cfg.chave,
     rotulo: `${cfg.numero}. ${cfg.titulo}`,
     icone: ICONES[cfg.chave],
-    // n_reatividade soma os ensaios de dissolução; eles aparecem na aba RDA
-    n: cfg.chave === 'reatividade'
-      ? Math.max(0, Number(a[CONTADOR[cfg.chave]] ?? 0) - ensaiosDissolucao.length)
-      : cfg.chave === 'rda'
-        ? Number(a[CONTADOR[cfg.chave]] ?? 0) + ensaiosDissolucao.length
-        : Number(a[CONTADOR[cfg.chave]] ?? 0),
+    // n_reatividade já soma os ensaios de dissolução estática, que aparecem nesta mesma aba
+    n: Number(a[CONTADOR[cfg.chave]] ?? 0),
   }))
   const marcados = ensaiosDaFinalidade(a.finalidade)
   const abas: { chave: string; rotulo: string; icone: LucideIcon; n?: number }[] = [
@@ -345,17 +341,16 @@ export const AmostraPage: React.FC = () => {
             controle={controle}
             antes={cfgVisual.chave === 'coreflooding'
               ? <PermeabilidadeCoreflood amostraId={a.id} amostra={{ codigo: a.codigo, comprimento_cm: a.comprimento_cm, diametro_cm: a.diametro_cm }} />
-              : undefined}
+              : cfgVisual.chave === 'reatividade' && ensaiosDissolucao.length > 0
+                ? <ReatividadeT50DaAmostra ensaios={ensaiosDissolucao} />
+                : undefined}
+            ocultarVazio={cfgVisual.chave === 'reatividade' && ensaiosDissolucao.length > 0}
             extra={cfgVisual.chave === 'coreflooding' ? <PvbtDaAmostra amostraId={a.id} codigo={a.codigo} /> : undefined}
           />
         )}
 
         {cfgAtiva?.chave === 'microct' && (
           <ImagensMicroct amostraId={a.id} codigo={a.codigo} podeEditar={podeEditar} />
-        )}
-
-        {cfgAtiva?.chave === 'rda' && ensaiosDissolucao.length > 0 && (
-          <ReatividadeT50DaAmostra ensaios={ensaiosDissolucao} />
         )}
 
         {cfgAtiva?.chave === 'rda' && (

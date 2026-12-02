@@ -139,6 +139,33 @@ export function calcularRegressaoLinear(x: number[], y: number[]): { m: number; 
   return { m, b, r2 }
 }
 
+/**
+ * Regressão linear forçada pela origem (y = m·x, intercepto 0) — opção
+ * "Partir do 0". m = Σxy / Σx²; R² = 1 − SQres/SQtot (SQtot centrado na média).
+ */
+export function calcularRegressaoPelaOrigem(x: number[], y: number[]): { m: number; b: number; r2: number } {
+  const n = Math.min(x.length, y.length)
+  if (n < 1) return { m: 0, b: 0, r2: 0 }
+  const xs = x.slice(0, n)
+  const ys = y.slice(0, n)
+  let sxy = 0
+  let sxx = 0
+  for (let i = 0; i < n; i++) {
+    sxy += xs[i] * ys[i]
+    sxx += xs[i] * xs[i]
+  }
+  const m = sxx !== 0 ? sxy / sxx : 0
+  const mediaY = media(ys)
+  let sqRes = 0
+  let sqTot = 0
+  for (let i = 0; i < n; i++) {
+    sqRes += (ys[i] - m * xs[i]) ** 2
+    sqTot += (ys[i] - mediaY) ** 2
+  }
+  const r2 = sqTot !== 0 ? Math.max(0, 1 - sqRes / sqTot) : 0
+  return { m, b: 0, r2 }
+}
+
 export interface ParametrosAA {
   hInicialMolL: number
   calCaSlope: number

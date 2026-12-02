@@ -338,6 +338,7 @@ function points(){
 
 // ---------- geometry ----------
 const W=760,H=700,PAD={l:70,r:70,t:70,b:60};
+const LEG_H=44; // faixa da legenda abaixo do diagrama na exportação (não cobre os rótulos dos vértices)
 const L={x:PAD.l,y:H-PAD.b}, R={x:W-PAD.r,y:H-PAD.b};
 const side=R.x-L.x, T={x:(L.x+R.x)/2,y:L.y-side*Math.sqrt(3)/2};
 function xy(w,s,o){return {x:L.x+o*(R.x-L.x)+s*(T.x-L.x), y:L.y+s*(T.y-L.y)}}
@@ -366,7 +367,7 @@ function buildSVG(forExport){
   const custom=k=>!!(o.colors&&o.colors[k]);
   const mark=k=>custom(k)&&isLight(col(k))?darken(col(k),0.55):col(k);  // marker/label colour: darker when a light region colour is chosen
   const fillOp=k=>toHex(col(k)).toLowerCase()==="#ffffff"?1:(custom(k)&&isLight(col(k))?0.65:0.22);
-  let g=`<defs><pattern id="hatchE" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="7" stroke="${col("E")}" stroke-width="1.2" stroke-opacity="0.55"/></pattern></defs><rect width="${W}" height="${H}" fill="${forExport?bg:"none"}"/>`;
+  let g=`<defs><pattern id="hatchE" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="7" stroke="${col("E")}" stroke-width="1.2" stroke-opacity="0.55"/></pattern></defs><rect width="${W}" height="${forExport?H+LEG_H:H}" fill="${forExport?bg:"none"}"/>`;
   g+=`<polygon points="${L.x},${L.y} ${R.x},${R.y} ${T.x},${T.y}" fill="${fill}" stroke="${gs}" stroke-width="1.5"/>`;
   const step=+o.step||10;let gridG="";
   if(o.grid||o.ticks){
@@ -460,9 +461,13 @@ function buildSVG(forExport){
     if(o.labels||p.label){const t=p.label||(p.kind==="t"?Math.round(p.w*100)+"%":"");if(t)g+=`<text x="${q.x+r+3}" y="${q.y-r}" font-size="10" fill="${fg}" font-family="IBM Plex Mono,monospace">${esc(t)}</text>`}
   });
   // legend inside export
-  if(forExport){let y=H-14,x=PAD.l; const used=WKEYS.filter(k=>pts.some(p=>p.win===k));
-    used.forEach(k=>{g+=`<path d="${markerPath(WIN[k].shape,x+6,y-4,6)}" ${o.hollow!==false?`fill="${bg}" stroke="${mark(k)}" stroke-width="2"`:`fill="${mark(k)}"`}/><text x="${x+18}" y="${y}" font-size="12" fill="${fg}" font-family="IBM Plex Sans,sans-serif">${WIN[k].label}</text>`;x+=110})}
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">${g}</svg>`;
+  // legenda numa faixa própria abaixo do diagrama, centralizada, com largura medida pelo rótulo
+  if(forExport){const used=WKEYS.filter(k=>pts.some(p=>p.win===k));
+    const larg=k=>18+WIN[k].label.length*7+22;const total=used.reduce((a,k)=>a+larg(k),0)-22;
+    let x=Math.max(10,(W-total)/2);const y=H+LEG_H/2+4;
+    used.forEach(k=>{g+=`<path d="${markerPath(WIN[k].shape,x+6,y-4,6)}" ${o.hollow!==false?`fill="${bg}" stroke="${mark(k)}" stroke-width="2"`:`fill="${mark(k)}"`}/><text x="${x+18}" y="${y}" font-size="12" fill="${fg}" font-family="IBM Plex Sans,sans-serif">${WIN[k].label}</text>`;x+=larg(k)})}
+  const HT=forExport?H+LEG_H:H;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${HT}" width="${W}" height="${HT}">${g}</svg>`;
 }
 
 function colorOf(k){return (P.opts.colors&&P.opts.colors[k])||css(WIN[k].v)}
@@ -611,7 +616,7 @@ function slug(){return (P.name||"diagrama").toLowerCase().normalize("NFD").repla
 async function saveFile(name,data){if(!dl)return;try{await dl.save({filename:name,data});status("Arquivo salvo: "+name)}catch(e){if(e&&e.code!=="declined")status("Não foi possível salvar ("+(e.code||"erro")+")")}}
 $("btnSvg").addEventListener("click",()=>saveFile(slug()+".svg",buildSVG(true)));
 $("btnPng").addEventListener("click",()=>{const svg=buildSVG(true),scale=3;const img=new Image();
-  img.onload=()=>{const c=document.createElement("canvas");c.width=W*scale;c.height=H*scale;const cx=c.getContext("2d");cx.scale(scale,scale);cx.drawImage(img,0,0);c.toBlob(b=>saveFile(slug()+".png",b),"image/png")};
+  img.onload=()=>{const c=document.createElement("canvas");c.width=W*scale;c.height=(H+LEG_H)*scale;const cx=c.getContext("2d");cx.scale(scale,scale);cx.drawImage(img,0,0);c.toBlob(b=>saveFile(slug()+".png",b),"image/png")};
   img.onerror=()=>status("Falha ao rasterizar o PNG");img.src="data:image/svg+xml;charset=utf-8,"+encodeURIComponent(svg)});
 function csv(){const pts=points();return "serie,adicao,titulante_g,agua_pct,ct_pct,oleo_pct,classe,rotulo,observacao\n"+pts.map(p=>[p.series,p.kind==="t"?p.idx:"",p.kind==="t"?p.aq.toFixed(4):"",(p.w*100).toFixed(2),(p.s*100).toFixed(2),(p.o*100).toFixed(2),p.win,p.label,p.note||""].map(v=>`"${String(v).replace(/"/g,'""')}"`).join(",")).join("\n")}
 $("btnCsv").addEventListener("click",()=>saveFile(slug()+"_pontos.csv",csv()));

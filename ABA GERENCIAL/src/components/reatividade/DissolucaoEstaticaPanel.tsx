@@ -11,6 +11,7 @@ import {
   Gauge,
   Layers,
   Loader2,
+  Palette,
   Plus,
   RefreshCw,
   Save,
@@ -45,6 +46,7 @@ import {
   calcularGuiaRda,
   calcularLogLog,
   calcularRegressaoLinear,
+  calcularRegressaoPelaOrigem,
   calcularResumoEstagios,
   calcularT50,
   formatarTempoMinSeg,
@@ -136,10 +138,16 @@ const CONFIG_GRAFICO_PADRAO: Required<ConfigGraficoReatividade> = {
   legend_xy: [0.04, 0.94],
   legend_frame: true,
   legend_fontsize: 9,
+  legend_ncol: 1,
   font_family: 'Arial',
+  font_size: 10,
   show_error_bars: true,
   show_trendline: true,
   partir_do_zero: false,
+  titulo: '',
+  eixo_x: '',
+  eixo_y: '',
+  cores_series: [...CORES_SERIES],
 }
 
 function formInicial(): FormEnsaio {
@@ -238,6 +246,7 @@ export const DissolucaoEstaticaPanel: React.FC = () => {
   const [grade, setGrade] = useState<Record<string, CelulaPontoForm>>(gradeVazia)
   const [calibracao, setCalibracao] = useState<LinhaCalibracaoForm[]>([])
   const [mostrarCalibracao, setMostrarCalibracao] = useState(false)
+  const [mostrarEstilo, setMostrarEstilo] = useState(false)
   const [configGrafico, setConfigGrafico] = useState<Required<ConfigGraficoReatividade>>(CONFIG_GRAFICO_PADRAO)
 
   // Sobreposição comparativa (outros ensaios da mesma rocha/litologia)
@@ -459,9 +468,9 @@ export const DissolucaoEstaticaPanel: React.FC = () => {
     const ys = estagiosComDados.map((e) =>
       form.modo_calculo_pct === 'razao_medias' ? e.perda_razao_medias_pct : e.perda_media_replicas_pct,
     )
-    // "Partir do 0": o ponto (0, 0) entra na reta, como aparece no gráfico
+    // "Partir do 0": a reta é forçada pela origem (y = m·x, intercepto 0), como no gráfico
     return configGrafico.partir_do_zero && xs.length > 0
-      ? calcularRegressaoLinear([0, ...xs], [0, ...ys])
+      ? calcularRegressaoPelaOrigem([0, ...xs], [0, ...ys])
       : calcularRegressaoLinear(xs, ys)
   }, [estagiosComDados, form.modo_calculo_pct, configGrafico.partir_do_zero])
 
@@ -473,6 +482,11 @@ export const DissolucaoEstaticaPanel: React.FC = () => {
   )
 
   // Monta séries para o gráfico de Perda de Massa (ensaio atual + ensaios comparativos)
+  const corSerie = useCallback(
+    (i: number) => configGrafico.cores_series[i] || CORES_SERIES[i % CORES_SERIES.length],
+    [configGrafico.cores_series],
+  )
+
   const seriesPerdaMassa: SeriePerdaMassaPayload[] = useMemo(() => {
     const lista: SeriePerdaMassaPayload[] = []
     const nomeSisAtual =
@@ -483,7 +497,7 @@ export const DissolucaoEstaticaPanel: React.FC = () => {
     if (estagiosComDados.length > 0) {
       lista.push({
         nome: nomeSisAtual,
-        cor: CORES_SERIES[0],
+        cor: corSerie(0),
         marcador: MARCADORES_SERIES[0],
         estilo_linha: '-',
         x_valores: estagiosComDados.map((e) => e.tempo_contato_s),
@@ -519,7 +533,7 @@ export const DissolucaoEstaticaPanel: React.FC = () => {
         sistemas.find((s) => s.id_sistema === ens.id_sistema)?.nome_sistema || ens.codigo
       lista.push({
         nome: `${ens.codigo} · ${nomeSis}`,
-        cor: CORES_SERIES[(idx + 1) % CORES_SERIES.length],
+        cor: corSerie(idx + 1),
         marcador: MARCADORES_SERIES[(idx + 1) % MARCADORES_SERIES.length],
         estilo_linha: '--',
         x_valores: res.map((e) => e.tempo_contato_s),
@@ -537,9 +551,10 @@ export const DissolucaoEstaticaPanel: React.FC = () => {
           y_medias_pct: [0, ...s.y_medias_pct],
           y_desvios_pct: [0, ...s.y_desvios_pct],
           incluir_zero_na_reta: true,
+          forcar_origem: true,
         }))
       : lista
-  }, [estagiosComDados, form, sistemas, compararIds, ensaios, pontosComparacao, configGrafico.partir_do_zero])
+  }, [estagiosComDados, form, sistemas, compararIds, ensaios, pontosComparacao, configGrafico.partir_do_zero, corSerie])
 
   const estagiosComAA = useMemo(
     () => resumoEstagios.filter((e) => e.ca_media_mol_l != null && e.h_media_mol_l != null),
@@ -574,7 +589,7 @@ export const DissolucaoEstaticaPanel: React.FC = () => {
   const estiloPayload = useCallback(
     (formato: 'png' | 'svg' | 'pdf', dpi: number): EstiloOriginPayload => ({
       fonte: configGrafico.font_family,
-      tamanho_fonte: 10,
+      tamanho_fonte: configGrafico.font_size,
       largura_cm: 16.5,
       altura_cm: 12.0,
       dpi,
@@ -584,6 +599,11 @@ export const DissolucaoEstaticaPanel: React.FC = () => {
       legend_xy: configGrafico.legend_xy,
       legend_frame: configGrafico.legend_frame,
       legend_fontsize: configGrafico.legend_fontsize,
+      legend_ncol: configGrafico.legend_ncol,
+      // Títulos/eixos personalizados só quando preenchidos; senão o backend usa o padrão de cada gráfico
+      titulo: configGrafico.titulo.trim() || null,
+      eixo_x: configGrafico.eixo_x.trim() || null,
+      eixo_y: configGrafico.eixo_y.trim() || null,
     }),
     [configGrafico],
   )
@@ -1297,7 +1317,7 @@ export const DissolucaoEstaticaPanel: React.FC = () => {
       {amostraSalva && (
         <div className="cartao p-3 flex flex-wrap items-center justify-between gap-2 text-sm">
           <span>Resultados e gráficos gravados na amostra <strong>{amostraSalva.codigo}</strong>.</span>
-          <Link to={`/amostras/${amostraSalva.id}?aba=rda`} className="btn btn-secondary btn-sm">Ver na aba RDA</Link>
+          <Link to={`/amostras/${amostraSalva.id}?aba=reatividade`} className="btn btn-secondary btn-sm">Ver na aba Reatividade estática</Link>
         </div>
       )}
 
@@ -1778,8 +1798,10 @@ export const DissolucaoEstaticaPanel: React.FC = () => {
                     {estagiosComDados.length >= 2 ? (
                       <div className="mt-1.5 space-y-1">
                         <p className="m-0 font-mono text-sm font-bold text-[var(--color-blue-900)]">
-                          y = {regressaoPerda.m.toFixed(4)}·x {regressaoPerda.b >= 0 ? '+' : '−'}{' '}
-                          {Math.abs(regressaoPerda.b).toFixed(2)}
+                          y = {regressaoPerda.m.toPrecision(4)}·x
+                          {configGrafico.partir_do_zero
+                            ? ''
+                            : ` ${regressaoPerda.b >= 0 ? '+' : '−'} ${Math.abs(regressaoPerda.b).toFixed(4)}`}
                         </p>
                         <p className="m-0 text-[var(--color-neutral-600)]">
                           R² = <strong>{regressaoPerda.r2.toFixed(4)}</strong> ({estagiosComDados.length} estágios)
@@ -2285,7 +2307,187 @@ export const DissolucaoEstaticaPanel: React.FC = () => {
               <option value="Calibri">Calibri</option>
               <option value="DejaVu Sans">DejaVu Sans</option>
             </select>
+            <button
+              type="button"
+              onClick={() => setMostrarEstilo((v) => !v)}
+              className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 font-semibold cursor-pointer transition-colors ${
+                mostrarEstilo
+                  ? 'bg-[var(--color-blue-50)] border-[var(--color-blue)] text-[var(--color-blue-800)]'
+                  : 'bg-white border-[var(--color-neutral-300)] text-[var(--color-neutral-700)] hover:border-[var(--color-blue)]'
+              }`}
+            >
+              <Palette size={13} /> Personalizar gráfico
+              {mostrarEstilo ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+            </button>
           </div>
+
+          {/* Painel avançado: fontes, legenda, títulos e cores */}
+          {mostrarEstilo && (
+            <div className="rounded-lg border border-[var(--color-neutral-300)] bg-[var(--color-neutral-50)] p-3 space-y-4 text-xs">
+              {/* Fontes */}
+              <div>
+                <p className="mb-2 font-semibold uppercase tracking-wide text-[var(--color-blue-800)]">Fontes</p>
+                <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+                  <label className="flex items-center gap-2">
+                    <span className="text-[var(--color-neutral-700)]">Tamanho base (eixos/título)</span>
+                    <input
+                      type="number"
+                      min={6}
+                      max={24}
+                      step={1}
+                      value={configGrafico.font_size}
+                      onChange={(e) =>
+                        setConfigGrafico((c) => ({ ...c, font_size: Math.min(24, Math.max(6, Number(e.target.value) || 10)) }))
+                      }
+                      className="input !w-16 !py-0.5 !px-2 text-xs tabular-nums"
+                    />
+                    <span className="text-[var(--color-neutral-500)]">pt</span>
+                  </label>
+                  <label className="flex items-center gap-2">
+                    <span className="text-[var(--color-neutral-700)]">Tamanho da legenda</span>
+                    <input
+                      type="number"
+                      min={6}
+                      max={20}
+                      step={1}
+                      value={configGrafico.legend_fontsize}
+                      onChange={(e) =>
+                        setConfigGrafico((c) => ({ ...c, legend_fontsize: Math.min(20, Math.max(6, Number(e.target.value) || 9)) }))
+                      }
+                      className="input !w-16 !py-0.5 !px-2 text-xs tabular-nums"
+                    />
+                    <span className="text-[var(--color-neutral-500)]">pt</span>
+                  </label>
+                  <label className="flex items-center gap-2">
+                    <span className="text-[var(--color-neutral-700)]">Colunas da legenda</span>
+                    <select
+                      value={configGrafico.legend_ncol}
+                      onChange={(e) => setConfigGrafico((c) => ({ ...c, legend_ncol: Number(e.target.value) }))}
+                      className="input !w-auto !py-0.5 !px-2 text-xs"
+                    >
+                      <option value={1}>1</option>
+                      <option value={2}>2</option>
+                      <option value={3}>3</option>
+                      <option value={4}>4</option>
+                    </select>
+                  </label>
+                </div>
+              </div>
+
+              {/* Títulos e eixos */}
+              <div>
+                <p className="mb-2 font-semibold uppercase tracking-wide text-[var(--color-blue-800)]">Títulos e eixos</p>
+                <p className="mb-2 text-[11px] text-[var(--color-neutral-500)]">Deixe em branco para usar o título padrão de cada gráfico.</p>
+                <div className="grid gap-2 sm:grid-cols-3">
+                  <label className="flex flex-col gap-1">
+                    <span className="text-[var(--color-neutral-700)]">Título</span>
+                    <input
+                      type="text"
+                      value={configGrafico.titulo}
+                      placeholder="(padrão)"
+                      onChange={(e) => setConfigGrafico((c) => ({ ...c, titulo: e.target.value }))}
+                      className="input !py-0.5 !px-2 text-xs"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-1">
+                    <span className="text-[var(--color-neutral-700)]">Eixo X</span>
+                    <input
+                      type="text"
+                      value={configGrafico.eixo_x}
+                      placeholder="(padrão)"
+                      onChange={(e) => setConfigGrafico((c) => ({ ...c, eixo_x: e.target.value }))}
+                      className="input !py-0.5 !px-2 text-xs"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-1">
+                    <span className="text-[var(--color-neutral-700)]">Eixo Y</span>
+                    <input
+                      type="text"
+                      value={configGrafico.eixo_y}
+                      placeholder="(padrão)"
+                      onChange={(e) => setConfigGrafico((c) => ({ ...c, eixo_y: e.target.value }))}
+                      className="input !py-0.5 !px-2 text-xs"
+                    />
+                  </label>
+                </div>
+              </div>
+
+              {/* Cores das séries */}
+              <div>
+                <p className="mb-2 font-semibold uppercase tracking-wide text-[var(--color-blue-800)]">Cores das séries</p>
+                {tipoGrafico === 'perda_massa' ? (
+                  itensLegendaPreview.length > 0 ? (
+                    <div className="flex flex-wrap gap-x-4 gap-y-2">
+                      {itensLegendaPreview.map((item, idx) => (
+                        <label key={idx} className="flex items-center gap-2">
+                          <input
+                            type="color"
+                            value={corSerie(idx)}
+                            onChange={(e) => {
+                              const valor = e.target.value
+                              setConfigGrafico((c) => {
+                                const cores = [...c.cores_series]
+                                while (cores.length <= idx) cores.push(CORES_SERIES[cores.length % CORES_SERIES.length])
+                                cores[idx] = valor
+                                return { ...c, cores_series: cores }
+                              })
+                            }}
+                            className="h-6 w-9 cursor-pointer rounded border border-[var(--color-neutral-300)] bg-white p-0.5"
+                          />
+                          <span className="text-[var(--color-neutral-700)] max-w-[220px] truncate">{item.rotulo}</span>
+                        </label>
+                      ))}
+                      <button
+                        type="button"
+                        onClick={() => setConfigGrafico((c) => ({ ...c, cores_series: [...CORES_SERIES] }))}
+                        className="text-[var(--color-blue)] hover:underline cursor-pointer self-center"
+                      >
+                        Restaurar cores padrão
+                      </button>
+                    </div>
+                  ) : (
+                    <p className="text-[var(--color-neutral-500)]">Preencha os dados para listar as séries e suas cores.</p>
+                  )
+                ) : (
+                  <p className="text-[var(--color-neutral-500)]">
+                    A edição de cores por série está disponível no gráfico de <strong>Perda de Massa</strong>. Os gráficos t50 e Absorção
+                    Atômica usam as cores padrão do estilo Origin.
+                  </p>
+                )}
+              </div>
+
+              <div className="flex items-center justify-between border-t border-[var(--color-neutral-200)] pt-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setConfigGrafico((c) => ({
+                      ...CONFIG_GRAFICO_PADRAO,
+                      // mantém o que foi posicionado por arraste e o "partir do 0"
+                      legend_xy: c.legend_xy,
+                      legend_frame: c.legend_frame,
+                      partir_do_zero: c.partir_do_zero,
+                    }))
+                  }}
+                  className="text-[var(--color-neutral-600)] hover:text-[var(--color-blue)] hover:underline cursor-pointer"
+                >
+                  Restaurar estilo padrão
+                </button>
+                {ensaioAtualId && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void atualizarConfigGraficoReatividade(ensaioAtualId, configGrafico)
+                        .then(() => setMsg({ tipo: 'sucesso', texto: 'Estilo do gráfico salvo no ensaio.' }))
+                        .catch((err) => setMsg({ tipo: 'erro', texto: err instanceof Error ? err.message : String(err) }))
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-md bg-[var(--color-blue)] px-3 py-1 font-semibold text-white hover:bg-[var(--color-blue-800)] cursor-pointer"
+                  >
+                    <Save size={13} /> Salvar estilo no ensaio
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
 
           <EditorGraficoOriginLegenda
             urlImagem={urlGrafico}
