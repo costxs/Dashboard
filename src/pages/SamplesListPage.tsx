@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { Simbolos } from "../components/ui/Simbolos";
 import { useNavigate } from "react-router-dom";
-import { ArrowDown, ArrowUp, ChartScatter, Disc, FlaskConical, Layers, LayoutGrid, LayoutList, List, Lock, MapPin, RotateCcw } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowUp, ChartScatter, Disc, FlaskConical, Layers, LayoutGrid, LayoutList, List, Lock, MapPin, RotateCcw } from "lucide-react";
+import { CartaoEnsaioReatividade, codigosMiniPlugsDoEnsaio } from "../components/analises/ReatividadeT50DaAmostra";
 import { GraficoDispersao } from "../components/charts/GraficoDispersao";
 import { Select } from "../components/ui/Select";
 import { Aviso, CabecalhoPagina, Carregando, Cartao } from "../components/ui/base";
@@ -58,6 +59,7 @@ export function SamplesListPage() {
   const [ordemK, setOrdemK] = useState<"asc" | "desc" | null>(null);
   const [filtroTipoEnsaio, setFiltroTipoEnsaio] = useState<"todos" | "estatica" | "dinamica_rda">("todos");
   const [buscaCodigoEnsaio, setBuscaCodigoEnsaio] = useState("");
+  const [ensaioAbertoId, setEnsaioAbertoId] = useState<string | null>(null);
   const ensaiosReat = useConsulta(listarTodosEnsaiosReatividade, []);
 
   // Empresa interna LC PETRO vê todas as amostras do laboratório independente de projeto ou empresa
@@ -296,7 +298,127 @@ export function SamplesListPage() {
       {amostras.carregando && !amostras.dados && <Carregando />}
       {amostras.erro && <div className="px-7 pt-4"><Aviso tipo="erro">{amostras.erro}</Aviso></div>}
 
-      {amostras.dados && lista.length === 0 ? (
+      {view === "ensaios" ? (
+        <div className="px-7 py-6 space-y-5">
+          {(() => {
+            const aberto = (ensaiosReat.dados ?? []).find((x) => x.id === ensaioAbertoId) ?? null;
+            if (aberto) {
+              return (
+                <div className="space-y-4">
+                  <button
+                    type="button"
+                    onClick={() => setEnsaioAbertoId(null)}
+                    className="inline-flex cursor-pointer items-center gap-1.5 text-[13px] font-semibold text-[var(--color-neutral-600)] hover:text-[var(--color-red)]"
+                  >
+                    <ArrowLeft size={14} /> Voltar para todos os ensaios
+                  </button>
+                  <CartaoEnsaioReatividade ensaio={aberto} />
+                </div>
+              );
+            }
+
+            const filtrados = (ensaiosReat.dados ?? []).filter((e) => {
+              if (filtroTipoEnsaio !== "todos" && e.modalidade !== filtroTipoEnsaio) return false;
+              const q = buscaCodigoEnsaio.trim().toLowerCase();
+              if (!q) return true;
+              const mps = codigosMiniPlugsDoEnsaio(e).map((m) => m.codigo);
+              return [e.codigo, e.amostra_codigo ?? "", e.sistema_nome ?? "", e.operador ?? "", ...mps].some((t) =>
+                t.toLowerCase().includes(q),
+              );
+            });
+
+            return (
+              <>
+                <div className="cartao p-4 flex flex-wrap items-end justify-between gap-4">
+                  <div className="flex flex-wrap items-end gap-4">
+                    <div className="field min-w-[200px]">
+                      <label className="label">Tipo de Ensaio</label>
+                      <select
+                        value={filtroTipoEnsaio}
+                        onChange={(e) => setFiltroTipoEnsaio(e.target.value as "todos" | "estatica" | "dinamica_rda")}
+                        className="input !py-1.5 text-sm"
+                      >
+                        <option value="todos">Todos (REA e RDA)</option>
+                        <option value="estatica">REA · Dissolução Estática</option>
+                        <option value="dinamica_rda">RDA · Dinâmica</option>
+                      </select>
+                    </div>
+                    <div className="field min-w-[300px]">
+                      <label className="label">Buscar por código, rocha ou mini-plug</label>
+                      <input
+                        type="text"
+                        value={buscaCodigoEnsaio}
+                        onChange={(e) => setBuscaCodigoEnsaio(e.target.value)}
+                        placeholder="Ex.: REA-0001, IL027 ou IL027-3"
+                        className="input !py-1.5 text-sm"
+                      />
+                    </div>
+                  </div>
+                  <span className="text-xs text-[var(--color-neutral-500)]">{filtrados.length} ensaio(s) encontrado(s)</span>
+                </div>
+
+                <div className="cartao overflow-x-auto">
+                  <table className="table text-[13px]">
+                    <thead>
+                      <tr>
+                        <th>Experimento</th>
+                        <th>Tipo</th>
+                        <th>Rocha</th>
+                        <th>Mini-plugs utilizados</th>
+                        <th>Sistema Ácido</th>
+                        <th>Litologia</th>
+                        <th className="text-right">t₅₀ (min)</th>
+                        <th className="text-right">R²</th>
+                        <th>Data</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filtrados.length === 0 ? (
+                        <tr>
+                          <td colSpan={9} className="text-center py-8 text-[var(--color-neutral-500)]">
+                            Nenhum ensaio REA ou RDA encontrado.
+                          </td>
+                        </tr>
+                      ) : (
+                        filtrados.map((e) => {
+                          const mps = codigosMiniPlugsDoEnsaio(e).map((m) => m.codigo);
+                          const resumoMps =
+                            mps.length === 0
+                              ? "—"
+                              : mps.length <= 3
+                                ? `${mps.length} (${mps.join(", ")})`
+                                : `${mps.length} (${mps[0]}, ${mps[1]} … ${mps[mps.length - 1]})`;
+                          return (
+                            <tr key={e.id} onClick={() => setEnsaioAbertoId(e.id)} className="lcp-row cursor-pointer">
+                              <td className="font-heading font-extrabold text-[var(--color-red)] whitespace-nowrap">{e.codigo}</td>
+                              <td>
+                                <span className={e.modalidade === "dinamica_rda" ? "tag tag-orange" : "tag tag-blue"}>
+                                  {e.modalidade === "dinamica_rda" ? "RDA (Dinâmica)" : "REA (Estática)"}
+                                </span>
+                              </td>
+                              <td className="font-semibold text-[var(--color-blue-800)]">{e.amostra_codigo ?? "—"}</td>
+                              <td className="text-xs text-[var(--color-neutral-700)]" title={mps.join(", ")}>
+                                {resumoMps}
+                              </td>
+                              <td>{e.sistema_nome ?? "—"}</td>
+                              <td>{e.litologia}</td>
+                              <td className="text-right font-mono tabular-nums">{e.t50_min != null ? fmt(e.t50_min, 2) : "—"}</td>
+                              <td className="text-right font-mono tabular-nums">
+                                {e.taxa_dissolucao_r2 != null ? fmt(e.taxa_dissolucao_r2, 4) : "—"}
+                              </td>
+                              <td className="whitespace-nowrap">{e.data_ensaio ? fmtData(e.data_ensaio) : "—"}</td>
+                            </tr>
+                          );
+                        })
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            );
+          })()}
+        </div>
+      ) : amostras.dados && lista.length === 0 ? (
         <div className="px-7 pt-8 pb-14">
           <div className="border border-dashed border-[var(--color-blue-200)] rounded-[16px] px-8 py-11 text-center bg-white">
             <p className="m-0 font-heading font-bold text-[17px] text-[var(--color-blue-800)]">Nenhuma amostra encontrada.</p>
@@ -393,109 +515,6 @@ export function SamplesListPage() {
               </div>
             );
           })}
-        </div>
-      )}
-
-      {view === "ensaios" && (
-        <div className="px-7 py-6 space-y-4">
-          <div className="cartao p-4 flex flex-wrap items-end justify-between gap-4">
-            <div className="flex flex-wrap items-end gap-4">
-              <div className="field min-w-[200px]">
-                <label className="label">Tipo de Ensaio</label>
-                <select
-                  value={filtroTipoEnsaio}
-                  onChange={(e) => setFiltroTipoEnsaio(e.target.value as "todos" | "estatica" | "dinamica_rda")}
-                  className="input !py-1.5 text-sm"
-                >
-                  <option value="todos">Todos (REA e RDA)</option>
-                  <option value="estatica">REA · Dissolução Estática</option>
-                  <option value="dinamica_rda">RDA · Dinâmica</option>
-                </select>
-              </div>
-              <div className="field min-w-[240px]">
-                <label className="label">Buscar por código (REA-#### / RDA-####)</label>
-                <input
-                  type="text"
-                  value={buscaCodigoEnsaio}
-                  onChange={(e) => setBuscaCodigoEnsaio(e.target.value)}
-                  placeholder="Ex.: REA-0001 ou código da amostra"
-                  className="input !py-1.5 text-sm"
-                />
-              </div>
-            </div>
-            <span className="text-xs text-[var(--color-neutral-500)]">
-              {(ensaiosReat.dados ?? []).filter((e) => {
-                if (filtroTipoEnsaio !== "todos" && e.modalidade !== filtroTipoEnsaio) return false;
-                const q = buscaCodigoEnsaio.trim().toLowerCase();
-                if (!q) return true;
-                return (
-                  e.codigo.toLowerCase().includes(q) ||
-                  (e.amostra_codigo ?? "").toLowerCase().includes(q) ||
-                  (e.sistema_nome ?? "").toLowerCase().includes(q)
-                );
-              }).length} ensaio(s) encontrado(s)
-            </span>
-          </div>
-
-          <div className="cartao overflow-x-auto">
-            <table className="table text-[13px]">
-              <thead>
-                <tr>
-                  <th>Código</th>
-                  <th>Tipo</th>
-                  <th>Amostra</th>
-                  <th>Sistema Ácido</th>
-                  <th>Litologia / Geometria</th>
-                  <th className="text-right">t₅₀ (min)</th>
-                  <th className="text-right">R²</th>
-                  <th>Data</th>
-                </tr>
-              </thead>
-              <tbody>
-                {(() => {
-                  const filtrados = (ensaiosReat.dados ?? []).filter((e) => {
-                    if (filtroTipoEnsaio !== "todos" && e.modalidade !== filtroTipoEnsaio) return false;
-                    const q = buscaCodigoEnsaio.trim().toLowerCase();
-                    if (!q) return true;
-                    return (
-                      e.codigo.toLowerCase().includes(q) ||
-                      (e.amostra_codigo ?? "").toLowerCase().includes(q) ||
-                      (e.sistema_nome ?? "").toLowerCase().includes(q)
-                    );
-                  });
-                  if (filtrados.length === 0) {
-                    return (
-                      <tr>
-                        <td colSpan={8} className="text-center py-8 text-[var(--color-neutral-500)]">
-                          Nenhum ensaio REA ou RDA cadastrado ainda.
-                        </td>
-                      </tr>
-                    );
-                  }
-                  return filtrados.map((e) => (
-                    <tr
-                      key={e.id}
-                      onClick={() => e.amostra_id && navigate(`/amostras/${e.amostra_id}?tab=reatividade-t50`)}
-                      className={e.amostra_id ? "lcp-row cursor-pointer" : ""}
-                    >
-                      <td className="font-heading font-extrabold text-[var(--color-red)]">{e.codigo}</td>
-                      <td>
-                        <span className={e.modalidade === "dinamica_rda" ? "tag tag-orange" : "tag tag-blue"}>
-                          {e.modalidade === "dinamica_rda" ? "RDA (Dinâmica)" : "REA (Estática)"}
-                        </span>
-                      </td>
-                      <td className="font-semibold text-[var(--color-blue-800)]">{e.amostra_codigo ?? "—"}</td>
-                      <td>{e.sistema_nome ?? "—"}</td>
-                      <td>{e.litologia} · {e.geometria === "disco" ? "Disco" : "Mini-plug"}</td>
-                      <td className="text-right tabular-nums">{e.t50_min != null ? fmt(e.t50_min, 2) : "—"}</td>
-                      <td className="text-right tabular-nums">{e.taxa_dissolucao_r2 != null ? fmt(e.taxa_dissolucao_r2, 4) : "—"}</td>
-                      <td className="whitespace-nowrap">{e.data_ensaio ? fmtData(e.data_ensaio) : "—"}</td>
-                    </tr>
-                  ));
-                })()}
-              </tbody>
-            </table>
-          </div>
         </div>
       )}
     </div>

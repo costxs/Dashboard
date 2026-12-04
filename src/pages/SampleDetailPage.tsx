@@ -63,8 +63,8 @@ export function SampleDetailPage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const abaNaUrl = searchParams.get("tab") ?? "geral";
-  // links antigos da aba separada abrem a aba RDA, onde a dissolução estática fica agora
-  const activeTab = abaNaUrl === "reatividade-t50" ? "rda" : abaNaUrl;
+  // links antigos da aba separada abrem a aba Reatividade estática
+  const activeTab = abaNaUrl === "reatividade-t50" ? "reatividade" : abaNaUrl;
   const empresaSigla = useContexto((s) => s.empresaSigla);
 
   const amostra = useConsulta(() => obterAmostra(id!), [id]);

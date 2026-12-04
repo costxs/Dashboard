@@ -56,7 +56,8 @@ export const AmostraPage: React.FC = () => {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
-  const aba = params.get('aba') ?? 'geral'
+  const abaBruta = params.get('aba') ?? 'geral'
+  const aba = abaBruta === 'reatividade-t50' ? 'reatividade' : abaBruta
   const empresaSigla = useContexto((s) => s.empresaSigla)
 
   const [amostra, setAmostra] = useState<AmostraResumo | null>(null)

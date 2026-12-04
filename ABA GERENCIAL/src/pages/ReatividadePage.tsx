@@ -2,6 +2,7 @@ import React, { useEffect } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { BookOpen, Disc, Droplets, FlaskConical, Library } from 'lucide-react'
 import { Card, CabecalhoPagina } from '../components/UI'
+import { ConsultaEnsaiosEstatica } from '../components/reatividade/ConsultaEnsaiosEstatica'
 import { DissolucaoEstaticaPanel } from '../components/reatividade/DissolucaoEstaticaPanel'
 import { SecaoMiniplugsEstatica } from '../components/reatividade/SecaoMiniplugsEstatica'
 import { BoletimRdaPanel } from '../components/reatividade/rda/BoletimRdaPanel'
@@ -11,12 +12,12 @@ import { SubAbas } from '../components/reatividade/rda/comum'
 import { HlbHldPanel, SECOES_HLBHLD, type SecaoHlbHld } from '../components/reatividade/hlbhld/HlbHldPanel'
 
 // REATIVIDADE: quatro abas, cada uma com as suas seções.
-//   Dissolução estática  › Ensaio t₅₀ (triplicata) | Miniplugs
+//   Dissolução estática  › Consultar ensaios | Ensaio t₅₀ (triplicata) | Miniplugs
 //   Dissolução dinâmica (RDA) › Boletim de disco | Séries e coeficiente de difusão | Viscosidade do fluido
 //   Literatura (a base publicada fica em Publicações; aqui só o atalho)
 //   HLB / HLD › Formulação HLB | Cenário HLD | Catálogo de tensoativos
 type Aba = 'dissolucao-estatica' | 'rda' | 'literatura' | 'hlb-hld'
-type SecaoEstatica = 't50' | 'miniplugs'
+type SecaoEstatica = 'consulta' | 't50' | 'miniplugs'
 type SecaoRda = 'boletim' | 'series' | 'viscosidade'
 
 const ABAS: { k: Aba; rotulo: string; icone: React.ElementType }[] = [
@@ -25,7 +26,11 @@ const ABAS: { k: Aba; rotulo: string; icone: React.ElementType }[] = [
   { k: 'literatura', rotulo: 'Literatura', icone: Library },
   { k: 'hlb-hld', rotulo: 'HLB / HLD', icone: Droplets },
 ]
-const SECOES_ESTATICA: [SecaoEstatica, string][] = [['t50', 'Ensaio t₅₀ (triplicata)'], ['miniplugs', 'Miniplugs']]
+const SECOES_ESTATICA: [SecaoEstatica, string][] = [
+  ['consulta', 'Consultar ensaios'],
+  ['t50', 'Ensaio t₅₀ (triplicata)'],
+  ['miniplugs', 'Miniplugs'],
+]
 const SECOES_RDA: [SecaoRda, string][] = [['boletim', 'Boletim de disco'], ['series', 'Séries e coeficiente de difusão'], ['viscosidade', 'Viscosidade do fluido']]
 const CHAVE = 'lcp.reatividade.aba'
 
@@ -34,7 +39,7 @@ export const ReatividadePage: React.FC = () => {
   const lembrada = (typeof localStorage !== 'undefined' ? localStorage.getItem(CHAVE) : null) as Aba | null
   const aba: Aba = (ABAS.some((a) => a.k === params.get('aba')) ? params.get('aba') : lembrada && ABAS.some((a) => a.k === lembrada) ? lembrada : 'dissolucao-estatica') as Aba
   const secao = params.get('secao')
-  const secaoEstatica: SecaoEstatica = SECOES_ESTATICA.some(([k]) => k === secao) ? (secao as SecaoEstatica) : 't50'
+  const secaoEstatica: SecaoEstatica = SECOES_ESTATICA.some(([k]) => k === secao) ? (secao as SecaoEstatica) : 'consulta'
   const secaoRda: SecaoRda = SECOES_RDA.some(([k]) => k === secao) ? (secao as SecaoRda) : 'boletim'
   const secaoHlb: SecaoHlbHld = SECOES_HLBHLD.some(([k]) => k === secao) ? (secao as SecaoHlbHld) : 'hlb'
 
@@ -45,7 +50,7 @@ export const ReatividadePage: React.FC = () => {
       <CabecalhoPagina
         selo="LC PETRO"
         titulo="Reatividade"
-        subtitulo="Dissolução estática (t₅₀ e miniplugs), dissolução dinâmica em disco rotativo (taxa de reação e coeficiente de difusão), a literatura e o HLB / HLD dos tensoativos."
+        subtitulo="Dissolução estática (consulta de séries, t₅₀ e miniplugs), dissolução dinâmica em disco rotativo (taxa de reação e coeficiente de difusão), a literatura e o HLB / HLD dos tensoativos."
       />
 
       <div className="flex flex-wrap gap-6 border-b border-[var(--color-neutral-300)]">
@@ -67,6 +72,7 @@ export const ReatividadePage: React.FC = () => {
       {aba === 'dissolucao-estatica' && (
         <div className="space-y-6">
           <SubAbas abas={SECOES_ESTATICA} ativa={secaoEstatica} aoMudar={(s) => setParams({ aba, secao: s })} />
+          {secaoEstatica === 'consulta' && <ConsultaEnsaiosEstatica />}
           {secaoEstatica === 't50' && <DissolucaoEstaticaPanel />}
           {secaoEstatica === 'miniplugs' && <SecaoMiniplugsEstatica />}
         </div>

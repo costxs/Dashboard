@@ -6,6 +6,7 @@ import {
   ChevronDown,
   ChevronUp,
   Download,
+  Eye,
   FileSpreadsheet,
   FlaskConical,
   Gauge,
@@ -18,7 +19,7 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { Alert } from '../UI'
 import { confirmar } from '../Confirmar'
 import { listarAmostras, listarSistemasAcidos, type AmostraResumo } from '../../servicos/api'
@@ -43,13 +44,11 @@ import {
 import {
   CAL_CA_INTERCEPT_PADRAO,
   CAL_CA_SLOPE_PADRAO,
-  calcularGuiaRda,
   calcularLogLog,
   calcularRegressaoLinear,
   calcularRegressaoPelaOrigem,
   calcularResumoEstagios,
   calcularT50,
-  formatarTempoMinSeg,
   lerPlanilhaReatividade,
   MASSA_MOLAR_CA_PADRAO,
   MASSA_MOLAR_MG_PADRAO,
@@ -476,11 +475,6 @@ export const DissolucaoEstaticaPanel: React.FC = () => {
 
   const logLog = useMemo(() => calcularLogLog(pontosValidos), [pontosValidos])
 
-  const guiaRda = useMemo(
-    () => calcularGuiaRda(calcT50?.t50Min ?? null, regressaoPerda.m > 0 ? regressaoPerda.m : null),
-    [calcT50, regressaoPerda.m],
-  )
-
   // Monta séries para o gráfico de Perda de Massa (ensaio atual + ensaios comparativos)
   const corSerie = useCallback(
     (i: number) => configGrafico.cores_series[i] || CORES_SERIES[i % CORES_SERIES.length],
@@ -804,6 +798,17 @@ export const DissolucaoEstaticaPanel: React.FC = () => {
       setMsg({ tipo: 'erro', texto: err instanceof Error ? err.message : String(err) })
     }
   }
+
+  const [searchParams] = useSearchParams()
+  const ensaioParamUrl = searchParams.get('ensaio')
+  const carregouDaUrlRef = useRef<string | null>(null)
+
+  useEffect(() => {
+    if (!ensaioParamUrl || carregouDaUrlRef.current === ensaioParamUrl) return
+    carregouDaUrlRef.current = ensaioParamUrl
+    void carregarEnsaio(ensaioParamUrl)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ensaioParamUrl])
 
   const adicionarSondagem = () => {
     setSondagens((prev) => {
@@ -1266,6 +1271,15 @@ export const DissolucaoEstaticaPanel: React.FC = () => {
             {salvando ? 'Salvando…' : ensaioAtualId ? 'Atualizar ensaio' : 'Salvar ensaio'}
           </button>
           {ensaioAtualId && (
+            <Link
+              to={`/reatividade?aba=dissolucao-estatica&secao=consulta&ensaio=${ensaioAtualId}`}
+              className="btn btn-secondary !py-1.5 !px-3 text-xs"
+              title="Visualizar este ensaio em modo somente leitura com todos os mini-plugs"
+            >
+              <Eye size={14} /> Modo leitura
+            </Link>
+          )}
+          {ensaioAtualId && (
             <button
               type="button"
               onClick={() => void handleExcluirEnsaio()}
@@ -1382,7 +1396,7 @@ export const DissolucaoEstaticaPanel: React.FC = () => {
           <div className="flex flex-wrap gap-2 border-b border-[var(--color-neutral-300)] pb-2">
             {[
               { id: 'sondagem' as SubAba, label: '1. Sondagem t50 (Mini-Plug)', icon: Gauge },
-              { id: 'dissolucao' as SubAba, label: '2. Dissolução 4 Pontos & Guia RDA', icon: FlaskConical },
+              { id: 'dissolucao' as SubAba, label: '2. Dissolução 4 Estágios (Triplicata)', icon: FlaskConical },
               { id: 'aa' as SubAba, label: '3. Absorção Atômica (Ca²⁺, Mg²⁺, H⁺)', icon: Atom },
             ].map(({ id, label, icon: Icon }) => {
               const ativo = subAba === id
@@ -1854,50 +1868,6 @@ export const DissolucaoEstaticaPanel: React.FC = () => {
                     )}
                   </div>
                 </div>
-              </div>
-
-              {/* Cartão Guia para o RDA */}
-              <div className="cartao p-5 space-y-3 border-t-4 border-[var(--color-orange)]">
-                <div>
-                  <h3 className="m-0 text-sm font-bold text-[var(--color-blue-800)]">
-                    Parâmetros Recomendados para o RDA (Guia de Janela Segura)
-                  </h3>
-                  <p className="m-0 text-xs text-[var(--color-neutral-600)]">
-                    Estimativa de janela segura de contato no disco rotatório escalada por √RPM (Lei de Levich) para evitar dissolução excessiva da face do disco.
-                  </p>
-                </div>
-                {guiaRda.length === 0 ? (
-                  <p className="m-0 text-xs text-[var(--color-neutral-500)]">
-                    Calcule o t₅₀ na sub-aba 1 ou preencha a dissolução de 4 pontos para gerar a tabela de tempos recomendados por RPM.
-                  </p>
-                ) : (
-                  <div className="overflow-x-auto">
-                    <table className="table text-xs">
-                      <thead>
-                        <tr>
-                          <th>Rotação (RPM)</th>
-                          <th className="text-right">Fator √(ω/ω₀)</th>
-                          <th className="text-right">Tempo mínimo seguro</th>
-                          <th className="text-right">Tempo máximo seguro</th>
-                          <th className="text-right">Intervalo sugerido de alíquotas</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {guiaRda.map((g) => (
-                          <tr key={g.rpm}>
-                            <td className="font-bold text-[var(--color-blue-800)]">{g.rpm} RPM</td>
-                            <td className="text-right tabular-nums">{g.fatorRotacao.toFixed(2)}×</td>
-                            <td className="text-right tabular-nums">{formatarTempoMinSeg(g.tempoSeguroMinS)}</td>
-                            <td className="text-right tabular-nums font-semibold text-[var(--color-orange-700)]">
-                              {formatarTempoMinSeg(g.tempoSeguroMaxS)}
-                            </td>
-                            <td className="text-right tabular-nums">a cada {g.intervaloColetaS} s</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
               </div>
             </div>
           )}

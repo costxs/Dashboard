@@ -394,11 +394,22 @@ export const AmostrasPage: React.FC = () => {
       <CabecalhoPagina
         titulo="Amostras e ensaios"
         subtitulo={`${amostras.length} amostra(s) · abra a ficha da amostra para lançar os ensaios das 8 análises`}
-        acoes={podeCadastrar && (
-          <Button variant="primary" icon={<Plus size={16} />} onClick={abrirNovoForm}>
-            Nova amostra
-          </Button>
-        )}
+        acoes={
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="secondary"
+              icon={<FlaskConical size={15} />}
+              onClick={() => navigate('/reatividade?aba=dissolucao-estatica&secao=consulta')}
+            >
+              Séries REA (t₅₀)
+            </Button>
+            {podeCadastrar && (
+              <Button variant="primary" icon={<Plus size={16} />} onClick={abrirNovoForm}>
+                Nova amostra
+              </Button>
+            )}
+          </div>
+        }
       />
 
       {!modalAmostra && feedback && (

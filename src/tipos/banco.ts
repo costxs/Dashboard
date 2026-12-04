@@ -449,6 +449,19 @@ export interface ReatividadeEnsaio {
   created_at: string
 }
 
+export interface ReatividadeSondagemResumo {
+  id: string
+  ensaio_id: string
+  ordem: number
+  codigo_mini_plug: string | null
+  amostra_id?: string | null
+  massa_inicial_g: number
+  tempo_contato_min: number
+  massa_final_g: number
+  escolhido: boolean | null
+  t50_estimado_min: number | null
+}
+
 export interface ReatividadePonto {
   id: string
   ensaio_id: string
@@ -457,6 +470,7 @@ export interface ReatividadePonto {
   tempo_contato_s: number
   replica: 1 | 2 | 3
   codigo_mini_plug: string | null
+  amostra_id?: string | null
   massa_inicial_g: number
   massa_final_g: number
   delta_massa_g: number | null
@@ -469,6 +483,8 @@ export interface ReatividadePonto {
 
 export interface ReatividadeEnsaioComDetalhes extends ReatividadeEnsaio {
   pontos: ReatividadePonto[]
+  sondagens?: ReatividadeSondagemResumo[]
+  miniplugs_map?: Record<string, string>
   sistema_nome?: string | null
   amostra_codigo?: string | null
 }

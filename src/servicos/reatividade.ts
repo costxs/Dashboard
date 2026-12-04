@@ -5,6 +5,7 @@ import type {
   ReatividadeEnsaio,
   ReatividadeEnsaioComDetalhes,
   ReatividadePonto,
+  ReatividadeSondagemResumo,
 } from "../tipos/banco";
 
 export interface ResumoEstagioDashboard {
@@ -124,6 +125,67 @@ export function resumirEstagiosEnsaio(e: ReatividadeEnsaio, pontos: ReatividadeP
   });
 }
 
+async function enriquecerEnsaiosReatividade(ensaios: ReatividadeEnsaio[]): Promise<ReatividadeEnsaioComDetalhes[]> {
+  if (ensaios.length === 0) return [];
+  const ids = ensaios.map((e) => e.id);
+  const sisIds = [...new Set(ensaios.map((e) => e.id_sistema).filter(Boolean))] as string[];
+
+  const [rPts, rSds, rSis] = await Promise.all([
+    supabase.from("reatividade_pontos").select("*").in("ensaio_id", ids).order("estagio_ordem").order("replica"),
+    supabase.from("reatividade_sondagem_t50").select("*").in("ensaio_id", ids).order("ordem"),
+    sisIds.length > 0
+      ? supabase.from("sistemas_acidos").select("id_sistema, nome_sistema").in("id_sistema", sisIds)
+      : Promise.resolve({ data: [] as { id_sistema: string; nome_sistema: string }[] }),
+  ]);
+
+  const pontosTodos = (rPts.data ?? []) as ReatividadePonto[];
+  const sondagensTodas = (rSds.data ?? []) as ReatividadeSondagemResumo[];
+
+  const idsAmostras = [
+    ...new Set(
+      [
+        ...ensaios.map((e) => e.amostra_id),
+        ...pontosTodos.map((p) => p.amostra_id),
+        ...sondagensTodas.map((s) => s.amostra_id),
+      ].filter((x): x is string => Boolean(x)),
+    ),
+  ];
+
+  const rAm =
+    idsAmostras.length > 0
+      ? await supabase.from("amostras").select("id, codigo").in("id", idsAmostras)
+      : { data: [] as { id: string; codigo: string }[] };
+  const codAm = new Map<string, string>(
+    ((rAm.data ?? []) as { id: string; codigo: string }[]).map((a) => [a.id, a.codigo]),
+  );
+  const miniplugsObj = Object.fromEntries(codAm.entries());
+
+  const ptsPorEnsaio = new Map<string, ReatividadePonto[]>();
+  for (const p of pontosTodos) {
+    const arr = ptsPorEnsaio.get(p.ensaio_id) ?? [];
+    arr.push(p);
+    ptsPorEnsaio.set(p.ensaio_id, arr);
+  }
+  const sdsPorEnsaio = new Map<string, ReatividadeSondagemResumo[]>();
+  for (const s of sondagensTodas) {
+    const arr = sdsPorEnsaio.get(s.ensaio_id) ?? [];
+    arr.push(s);
+    sdsPorEnsaio.set(s.ensaio_id, arr);
+  }
+  const nomeSis = new Map<string, string>(
+    ((rSis.data ?? []) as { id_sistema: string; nome_sistema: string }[]).map((s) => [s.id_sistema, s.nome_sistema]),
+  );
+
+  return ensaios.map((e) => ({
+    ...e,
+    pontos: ptsPorEnsaio.get(e.id) ?? [],
+    sondagens: sdsPorEnsaio.get(e.id) ?? [],
+    miniplugs_map: miniplugsObj,
+    amostra_codigo: e.amostra_id ? codAm.get(e.amostra_id) ?? null : null,
+    sistema_nome: e.id_sistema ? nomeSis.get(e.id_sistema) ?? e.id_sistema : null,
+  }));
+}
+
 /** Consulta os ensaios de reatividade de uma amostra; falha silenciosamente caso a tabela não exista. */
 export async function listarReatividadeDaAmostra(amostraId: string): Promise<ReatividadeEnsaioComDetalhes[]> {
   try {
@@ -132,38 +194,15 @@ export async function listarReatividadeDaAmostra(amostraId: string): Promise<Rea
       .from("v_reatividade_ensaios_amostra")
       .select("ensaio_id")
       .eq("amostra_id", amostraId);
+    const idsVinc = [...new Set(((vinc.data ?? []) as { ensaio_id: string }[]).map((v) => v.ensaio_id))];
+    if (!vinc.error && idsVinc.length === 0) return [];
     const consulta = supabase.from("reatividade_ensaios").select("*").order("created_at", { ascending: false });
     const { data, error } = vinc.error
       ? await consulta.eq("amostra_id", amostraId) // banco ainda sem a 027
-      : await consulta.in("id", [...new Set(((vinc.data ?? []) as { ensaio_id: string }[]).map((v) => v.ensaio_id))]);
+      : await consulta.in("id", idsVinc);
     if (error || !data || data.length === 0) return [];
 
-    const ensaios = data as ReatividadeEnsaio[];
-    const ids = ensaios.map((e) => e.id);
-    const sisIds = [...new Set(ensaios.map((e) => e.id_sistema).filter(Boolean))] as string[];
-
-    const [rPts, rSis] = await Promise.all([
-      supabase.from("reatividade_pontos").select("*").in("ensaio_id", ids).order("estagio_ordem").order("replica"),
-      sisIds.length > 0
-        ? supabase.from("sistemas_acidos").select("id_sistema, nome_sistema").in("id_sistema", sisIds)
-        : Promise.resolve({ data: [] as { id_sistema: string; nome_sistema: string }[] }),
-    ]);
-
-    const ptsPorEnsaio = new Map<string, ReatividadePonto[]>();
-    for (const p of (rPts.data ?? []) as ReatividadePonto[]) {
-      const arr = ptsPorEnsaio.get(p.ensaio_id) ?? [];
-      arr.push(p);
-      ptsPorEnsaio.set(p.ensaio_id, arr);
-    }
-    const nomeSis = new Map<string, string>(
-      ((rSis.data ?? []) as { id_sistema: string; nome_sistema: string }[]).map((s) => [s.id_sistema, s.nome_sistema]),
-    );
-
-    return ensaios.map((e) => ({
-      ...e,
-      pontos: ptsPorEnsaio.get(e.id) ?? [],
-      sistema_nome: e.id_sistema ? nomeSis.get(e.id_sistema) ?? e.id_sistema : null,
-    }));
+    return await enriquecerEnsaiosReatividade(data as ReatividadeEnsaio[]);
   } catch {
     return [];
   }
@@ -178,32 +217,7 @@ export async function listarTodosEnsaiosReatividade(): Promise<ReatividadeEnsaio
       .order("created_at", { ascending: false });
     if (error || !data || data.length === 0) return [];
 
-    const ensaios = data as ReatividadeEnsaio[];
-    const amIds = [...new Set(ensaios.map((e) => e.amostra_id).filter(Boolean))] as string[];
-    const sisIds = [...new Set(ensaios.map((e) => e.id_sistema).filter(Boolean))] as string[];
-
-    const [rAm, rSis] = await Promise.all([
-      amIds.length > 0
-        ? supabase.from("amostras").select("id, codigo").in("id", amIds)
-        : Promise.resolve({ data: [] as { id: string; codigo: string }[] }),
-      sisIds.length > 0
-        ? supabase.from("sistemas_acidos").select("id_sistema, nome_sistema").in("id_sistema", sisIds)
-        : Promise.resolve({ data: [] as { id_sistema: string; nome_sistema: string }[] }),
-    ]);
-
-    const codAm = new Map<string, string>(
-      ((rAm.data ?? []) as { id: string; codigo: string }[]).map((a) => [a.id, a.codigo]),
-    );
-    const nomeSis = new Map<string, string>(
-      ((rSis.data ?? []) as { id_sistema: string; nome_sistema: string }[]).map((s) => [s.id_sistema, s.nome_sistema]),
-    );
-
-    return ensaios.map((e) => ({
-      ...e,
-      pontos: [],
-      amostra_codigo: e.amostra_id ? codAm.get(e.amostra_id) ?? null : null,
-      sistema_nome: e.id_sistema ? nomeSis.get(e.id_sistema) ?? e.id_sistema : null,
-    }));
+    return await enriquecerEnsaiosReatividade(data as ReatividadeEnsaio[]);
   } catch {
     return [];
   }

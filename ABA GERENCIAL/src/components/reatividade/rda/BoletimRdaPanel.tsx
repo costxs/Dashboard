@@ -6,11 +6,12 @@
 //     petrofísica (φ, K, massas antes/depois) e anexo da planilha .xlsx original.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { CheckCircle2, ClipboardPaste, ExternalLink, FilePlus2, Paperclip, Plus, Save, Trash2, Upload } from 'lucide-react'
+import { CheckCircle2, ChevronDown, ChevronUp, ClipboardPaste, ExternalLink, FilePlus2, Paperclip, Plus, Save, Trash2, Upload } from 'lucide-react'
 import { LISTA_ANALISES } from '../../../config/analises'
 import { supabase } from '../../../lib/supabase'
 import { lerArquivoBruto } from '../../../importador/lerArquivo'
 import { acharSistemaIgual } from '../../../importador/cadastroReatividade'
+import { calcularGuiaRda, formatarTempoMinSeg } from '../../../importador/planilhaReatividade'
 import { calcularBoletim, concentracaoInicialMolL, reta, type EntradaBoletim, type Mineral } from '../../../reatividade/calculoRda'
 import { gravarBoletimRda, sistemaDoBoletim } from '../../../reatividade/gravarRda'
 import { lerBoletimRda, type BoletimLido } from '../../../reatividade/lerBoletimRda'
@@ -71,6 +72,9 @@ export const BoletimRdaPanel: React.FC = () => {
   const [ultimoSalvo, setUltimoSalvo] = useState<{ amostraId: string; codigo: string; itens: string[] } | null>(null)
   const [textoColar, setTextoColar] = useState('')
   const [mostrarColar, setMostrarColar] = useState(false)
+  const [mostrarGuiaT50, setMostrarGuiaT50] = useState(false)
+  const [t50RefMin, setT50RefMin] = useState('')
+  const [t50Fonte, setT50Fonte] = useState<string | null>(null)
 
   const [sistemas, setSistemas] = useState<SistemaAcido[]>([])
   const [litologias, setLitologias] = useState<Litologia[]>([])
@@ -121,6 +125,34 @@ export const BoletimRdaPanel: React.FC = () => {
     const id = acharSistemaIgual(sistemas as unknown as Record<string, unknown>[], sistemaSugerido)
     if (id) setIdSistema(id)
   }, [sistemaSugerido, sistemas, idSistema])
+
+  // Procura t50 estático da mesma litologia/sistema para sugerir no guia opcional de janela do RDA
+  useEffect(() => {
+    let vivo = true
+    ;(async () => {
+      if (!idSistema && !amostra?.litologia) return
+      let q = supabase
+        .from('reatividade_ensaios')
+        .select('codigo, t50_min, litologia, id_sistema')
+        .eq('modalidade', 'estatica')
+        .not('t50_min', 'is', null)
+        .order('created_at', { ascending: false })
+        .limit(10)
+      if (idSistema) q = q.eq('id_sistema', idSistema)
+      const { data } = await q
+      if (!vivo || !data?.length) return
+      const rows = data as { codigo: string; t50_min: number | null; litologia: string }[]
+      const match =
+        rows.find((r) => amostra?.litologia && /dolom/i.test(amostra.litologia) === (r.litologia === 'dolomita')) ?? rows[0]
+      if (match?.t50_min != null) {
+        setT50RefMin((atual) => atual || paraCampo(Number(Number(match.t50_min).toFixed(2))))
+        setT50Fonte(match.codigo)
+      }
+    })()
+    return () => { vivo = false }
+  }, [idSistema, amostra?.litologia])
+
+  const guiaJanelaRda = useMemo(() => calcularGuiaRda(lerNumero(t50RefMin), null), [t50RefMin])
 
   // -------------------------------------------------------------------------
   // entrada do cálculo
@@ -518,7 +550,76 @@ export const BoletimRdaPanel: React.FC = () => {
 
       {/* ------------------------------------------------------------ prévia */}
       <Card titulo="Prévia do resultado e Gráfico Padrão Origin" subtitulo="TR = 2 × (− inclinação de [H⁺] × tempo) / área corrigida · exporte em PNG 300 dpi, SVG, PDF ou CSV"
-        acoes={<div className="w-44"><Input label="Janela até" unidade="s" value={f.janela_s} onChange={set('janela_s')} placeholder="todas" /></div>}>
+        acoes={
+          <div className="flex flex-wrap items-end gap-2">
+            <div className="w-40"><Input label="Janela até" unidade="s" value={f.janela_s} onChange={set('janela_s')} placeholder="todas" /></div>
+            <button
+              type="button"
+              onClick={() => setMostrarGuiaT50((v) => !v)}
+              className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[var(--color-neutral-300)] bg-white px-2.5 py-2 text-[12px] font-semibold text-[var(--color-blue-800)] hover:border-[var(--color-blue)]"
+            >
+              Guia de janela (t₅₀) {mostrarGuiaT50 ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+            </button>
+          </div>
+        }>
+        {mostrarGuiaT50 && (
+          <div className="mb-5 rounded-[10px] border border-[var(--color-orange-200,#fed7aa)] bg-[var(--color-orange-50,#fff7ed)]/60 p-4 space-y-3">
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <div>
+                <h4 className="m-0 text-[13px] font-bold text-[var(--color-blue-800)]">
+                  Guia opcional de janela segura para o RDA (escalado por √RPM a partir do t₅₀ estático)
+                </h4>
+                <p className="m-0 mt-0.5 text-[12px] text-[var(--color-neutral-600)]">
+                  Estimativa empírica (15 % a 45 % do t₅₀ ÷ √(RPM/100)) para evitar dissolução excessiva da face do disco.
+                  {t50Fonte ? ` Sugerido do ensaio estático ${t50Fonte}.` : ''}
+                </p>
+              </div>
+              <div className="w-44">
+                <Input label="t₅₀ estático de referência" unidade="min" value={t50RefMin} onChange={(e) => setT50RefMin(e.target.value)} placeholder="ex.: 4,5" />
+              </div>
+            </div>
+            {guiaJanelaRda.length === 0 ? (
+              <p className="m-0 text-[12px] text-[var(--color-neutral-600)]">Informe um t₅₀ (min) para ver a sugestão de janela por rotação.</p>
+            ) : (
+              <div className="overflow-x-auto rounded-lg border border-[var(--color-neutral-300)] bg-white">
+                <table className="table text-[12px]">
+                  <thead>
+                    <tr>
+                      <th>Rotação (RPM)</th>
+                      <th className="text-right">Fator √(ω/ω₀)</th>
+                      <th className="text-right">Tempo mínimo seguro</th>
+                      <th className="text-right">Tempo máximo seguro</th>
+                      <th className="text-right">Intervalo sugerido</th>
+                      <th></th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {guiaJanelaRda.map((g) => (
+                      <tr key={g.rpm}>
+                        <td className="font-bold text-[var(--color-blue-800)]">{g.rpm} RPM</td>
+                        <td className="text-right tabular-nums">{num(g.fatorRotacao, 2)}×</td>
+                        <td className="text-right tabular-nums">{formatarTempoMinSeg(g.tempoSeguroMinS)}</td>
+                        <td className="text-right tabular-nums font-semibold text-[var(--color-orange-700)]">
+                          {formatarTempoMinSeg(g.tempoSeguroMaxS)} ({g.tempoSeguroMaxS} s)
+                        </td>
+                        <td className="text-right tabular-nums">a cada {g.intervaloColetaS} s</td>
+                        <td className="text-right">
+                          <button
+                            type="button"
+                            onClick={() => setF((x) => ({ ...x, janela_s: String(g.tempoSeguroMaxS) }))}
+                            className="cursor-pointer text-[11px] font-semibold text-[var(--color-blue)] hover:underline"
+                          >
+                            Usar {g.tempoSeguroMaxS} s
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
         {!resultado ? (
           <p className="m-0 text-[13px] text-[var(--color-neutral-600)]">Falta: {faltando.join(', ')}.</p>
         ) : (
