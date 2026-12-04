@@ -14,9 +14,10 @@ import { CatalogoTensoativos } from './CatalogoTensoativos'
 import { CenarioHldSecao } from './CenarioHldSecao'
 import { listarTensoativos, type TensoativoLinha } from './comum'
 import { FormulacaoHlbSecao } from './FormulacaoHlbSecao'
+import { SobreHlbHld } from './SobreHlbHld'
 
-export type SecaoHlbHld = 'hlb' | 'hld' | 'tensoativos'
-export const SECOES_HLBHLD: [SecaoHlbHld, string][] = [['hlb', 'HLB · formulação'], ['hld', 'HLD · cenário'], ['tensoativos', 'Tensoativos']]
+export type SecaoHlbHld = 'hlb' | 'hld' | 'tensoativos' | 'sobre'
+export const SECOES_HLBHLD: [SecaoHlbHld, string][] = [['hlb', 'HLB · formulação'], ['hld', 'HLD · cenário'], ['tensoativos', 'Tensoativos'], ['sobre', 'Sobre']]
 
 export const HlbHldPanel: React.FC<{ secao: SecaoHlbHld; aoMudarSecao: (s: SecaoHlbHld) => void }> = ({ secao, aoMudarSecao }) => {
   const { editor } = useAuth()
@@ -46,6 +47,7 @@ export const HlbHldPanel: React.FC<{ secao: SecaoHlbHld; aoMudarSecao: (s: Secao
       {erro && <Alert tipo="erro" mensagem={erro} />}
       {secao === 'hlb' && <FormulacaoHlbSecao {...comum} />}
       {secao === 'hld' && <CenarioHldSecao {...comum} />}
+      {secao === 'sobre' && <SobreHlbHld />}
       {secao === 'tensoativos' && <CatalogoTensoativos tensoativos={tensoativos} aoMudar={carregarTensoativos} />}
     </div>
   )
