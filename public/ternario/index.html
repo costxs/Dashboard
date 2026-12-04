@@ -15,7 +15,7 @@
 :root{
   --bg:#f6f5f1; --panel:#ffffff; --fg:#1d1f22; --fg2:#5a5f66; --line:#d9d6ce; --line2:#eeece6;
   --accent:#9c3f1e; --tri-fill:#fbfaf6; --grid:#cfcbc1; --grid-strong:#a7a295;
-  --w1:#2F6BD6; --w2:#D9822B; --w3:#1F9E74; --w4:#8E55D9; --w5:#6B6F76;
+  --w1:#2F6BD6; --w2:#D9822B; --w3:#1F9E74; --w4:#8E55D9; --w5:#6B6F76; --w6:#C2477A;
   --font-display:"Source Serif 4",Georgia,"Times New Roman",serif;
   --font-body:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
   --font-mono:"IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace;
@@ -23,11 +23,11 @@
 @media (prefers-color-scheme: dark){ :root:not([data-theme="light"]){
   --bg:#17181a; --panel:#1f2124; --fg:#ecebe6; --fg2:#a3a39c; --line:#3a3c40; --line2:#2b2d31;
   --accent:#e5865f; --tri-fill:#232528; --grid:#44474d; --grid-strong:#6a6e76;
-  --w1:#5C8CF0; --w2:#E8953F; --w3:#35B084; --w4:#A47CF0; --w5:#A4A8B0; color-scheme:dark }}
+  --w1:#5C8CF0; --w2:#E8953F; --w3:#35B084; --w4:#A47CF0; --w5:#A4A8B0; --w6:#E07AA6; color-scheme:dark }}
 :root[data-theme="dark"]{
   --bg:#17181a; --panel:#1f2124; --fg:#ecebe6; --fg2:#a3a39c; --line:#3a3c40; --line2:#2b2d31;
   --accent:#e5865f; --tri-fill:#232528; --grid:#44474d; --grid-strong:#6a6e76;
-  --w1:#5C8CF0; --w2:#E8953F; --w3:#35B084; --w4:#A47CF0; --w5:#A4A8B0; color-scheme:dark }
+  --w1:#5C8CF0; --w2:#E8953F; --w3:#35B084; --w4:#A47CF0; --w5:#A4A8B0; --w6:#E07AA6; color-scheme:dark }
 
 *{box-sizing:border-box}
 body{background:var(--bg);color:var(--fg);font-family:var(--font-body);font-size:14px;line-height:1.45;
@@ -86,6 +86,7 @@ th,td{padding:4px 6px;border-bottom:1px solid var(--line2);text-align:right;whit
 th{position:sticky;top:0;background:var(--panel);font-weight:600;font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--fg2);z-index:1}
 td:first-child,th:first-child{text-align:left}
 td select,td input{padding:2px 4px;font-size:12px;border-radius:4px}
+select.wsel{min-width:128px}
 td input[type=number]{width:70px;text-align:right}
 td input[type=text]{width:110px}
 .tip{position:absolute;pointer-events:none;background:var(--fg);color:var(--bg);font-size:12px;padding:6px 8px;border-radius:6px;white-space:nowrap;transform:translate(-50%,-130%);font-family:var(--font-mono)}
@@ -227,8 +228,8 @@ button.danger{background:#b3261e;border-color:#b3261e;color:#fff}
 (function(){
 "use strict";
 const $=id=>document.getElementById(id);
-const WIN={I:{label:"Winsor I",shape:"circle",v:"--w1"},II:{label:"Winsor II",shape:"triangle",v:"--w2"},III:{label:"Winsor III",shape:"star",v:"--w3"},IV:{label:"Winsor IV",shape:"diamond",v:"--w4"},E:{label:"Emulsão",shape:"square",v:"--w5"}};
-const WKEYS=["I","II","III","IV","E"];
+const WIN={I:{label:"Winsor I",shape:"circle",v:"--w1"},II:{label:"Winsor II",shape:"triangle",v:"--w2"},III:{label:"Winsor III",shape:"star",v:"--w3"},IV:{label:"Winsor IV",shape:"diamond",v:"--w4"},E:{label:"Emulsão",shape:"square",v:"--w5"},G:{label:"Gel",shape:"hexagon",v:"--w6"}};
+const WKEYS=["I","II","III","IV","E","G"];
 const KEY="lcpetro-ternario-v5-dashboard", OLDKEYS=["lcpetro-ternario-v4","lcpetro-ternario-v3","lcpetro-ternario-v2"];
 const DEFOPTS={grid:true,ticks:true,lines:true,labels:false,seriesLabels:true,regions:false,step:10,size:7,view:"both",areaLabels:true,boundary:true,hollow:true};
 const DEFVERT={left:"Água (HCl 15%)",top:"Tween 80 / n-butanol (1:1)",right:"Óleo de açaí"};
@@ -348,8 +349,11 @@ function markerPath(shape,cx,cy,r){
   if(shape==="triangle"){const h=r*1.25;return `M${cx},${cy-h}L${cx+h*0.95},${cy+h*0.6}L${cx-h*0.95},${cy+h*0.6}Z`}
   if(shape==="square"){const h=r*1.05;return `M${cx-h},${cy-h}h${2*h}v${2*h}h${-2*h}Z`}
   if(shape==="diamond")return `M${cx},${cy-r*1.3}L${cx+r*1.3},${cy}L${cx},${cy+r*1.3}L${cx-r*1.3},${cy}Z`;
+  if(shape==="hexagon"){let p="";for(let i=0;i<6;i++){const a=i*Math.PI/3,rr=r*1.2;p+=(i?"L":"M")+(cx+rr*Math.cos(a)).toFixed(2)+","+(cy+rr*Math.sin(a)).toFixed(2)}return p+"Z"}
   if(shape==="star"){let p="";for(let i=0;i<10;i++){const rr=i%2?r*0.55:r*1.35,a=-Math.PI/2+i*Math.PI/5;p+=(i?"L":"M")+(cx+rr*Math.cos(a)).toFixed(2)+","+(cy+rr*Math.sin(a)).toFixed(2)}return p+"Z"}
 }
+// texto de uma planilha -> chave da classe ("III", "Winsor III", "Gel", "Emulsão"…)
+function classeDeTexto(t){const u=String(t||"").trim().toUpperCase().normalize("NFD").replace(/[̀-ͯ]/g,"").replace(/^WINSOR\s*/,"");if(WKEYS.includes(u))return u;if(u.startsWith("GEL"))return "G";if(u.startsWith("EMUL"))return "E";return "I"}
 function css(v){return getComputedStyle(document.documentElement).getPropertyValue(v).trim()}
 function esc(s){return String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]))}
 
@@ -521,7 +525,7 @@ function renderSeries(){
       <div class="field"><label>Massa C/T (g)</label><input type="number" step="0.0001" data-k="sc" value="${s.sc??0}"></div>
       <div class="field"><label>Fase fixa</label><select data-k="fixed"><option value="oil" ${s.fixed!=="water"?"selected":""}>Óleo (titula água)</option><option value="water" ${s.fixed==="water"?"selected":""}>Água (titula óleo)</option></select></div>
       <div class="field"><label>Massa da fase fixa (g)</label><input type="number" step="0.0001" data-k="fixedMass" value="${s.fixedMass??0}"></div>
-      <div class="field"><label>Classe inicial</label><select data-k="init">${sel(s.init||"I")}</select></div>
+      <div class="field"><label>Classe inicial</label><select class="wsel" data-k="init">${sel(s.init||"I")}</select></div>
       <button class="small ghost" data-del title="Remover linha">✕</button></div>
       <div class="hint">Massa inicial (tubo + C/T + fase fixa): <span class="derived">${(tube+base).toFixed(4)} g</span> · mistura: <span class="derived">${base?((+s.sc||0)/base*100).toFixed(1):"–"} % C/T</span></div>
       <div class="tablewrap"><table><thead><tr><th>#</th><th>Massa total lida (g)</th><th>Titulante (g)</th><th>% titulante</th><th>Transição?</th><th>Nova classe</th><th>Observação</th><th></th></tr></thead><tbody>
@@ -529,7 +533,7 @@ function renderSeries(){
         <td><input type="number" step="0.0001" data-r="total" value="${r.total??""}"></td>
         <td class="derived">${t>0?t.toFixed(4):"—"}</td><td class="derived">${t>0?pct.toFixed(1):"—"}</td>
         <td style="text-align:center"><input type="checkbox" data-r="trans" ${r.trans?"checked":""}></td>
-        <td><select data-r="to" ${r.trans?"":"disabled"}>${sel(r.to||"I")}</select></td>
+        <td><select class="wsel" data-r="to" ${r.trans?"":"disabled"}>${sel(r.to||"I")}</select></td>
         <td><input type="text" data-r="note" value="${esc(r.note||"")}" placeholder="ex.: ficou turvo"></td>
         <td><button class="small ghost" data-rdel>✕</button></td></tr>`}).join("")}</tbody></table></div>
       <div class="foot"><button class="small" data-addrow>+ Adição</button><input type="text" data-paste placeholder="colar massas totais lidas (g), separadas por vírgula — substitui as adições"><button class="small ghost" data-pastebtn>Aplicar</button></div>`;
@@ -560,7 +564,7 @@ function renderFree(){
     <td><input type="number" step="0.1" data-k="s" value="${f.s}"></td>
     <td><input type="number" step="0.1" data-k="w" value="${f.w}"></td>
     <td><input type="number" step="0.1" data-k="o" value="${f.o}"></td>
-    <td><select data-k="win">${WKEYS.map(k=>`<option value="${k}" ${f.win===k?"selected":""}>${WIN[k].label}</option>`).join("")}</select></td>
+    <td><select class="wsel" data-k="win">${WKEYS.map(k=>`<option value="${k}" ${f.win===k?"selected":""}>${WIN[k].label}</option>`).join("")}</select></td>
     <td><input type="text" data-k="label" value="${esc(f.label||"")}"></td>
     <td><button class="small ghost" data-del>✕</button></td></tr>`).join("")}</tbody></table>`;
   t.querySelectorAll("tr").forEach(tr=>{const f=P.free[+tr.dataset.i];
@@ -642,7 +646,7 @@ $("fileIn").addEventListener("change",e=>{const f=e.target.files[0];if(!f)return
   const rows=txt.split(/\r?\n/).map(l=>l.trim()).filter(Boolean);const head=rows.shift().toLowerCase().split(/[,;\t]/).map(h=>h.trim().replace(/"/g,""));
   const ix=n=>head.findIndex(h=>h.startsWith(n));const iS=ix("serie"),iSC=head.findIndex(h=>/^(sc|c\/t|t\/c|ct|tc|tens)/.test(h)),iW=ix("agua"),iO=ix("oleo"),iWin=head.findIndex(h=>/^(winsor|classe)/.test(h)),iL=ix("rot");
   if(iSC<0||iW<0||iO<0){status("CSV sem colunas sc/agua/oleo");return}
-  P.free=P.free||[];rows.forEach(r=>{const c=r.split(/[,;\t]/).map(x=>x.replace(/"/g,"").trim());P.free.push({series:iS>=0?c[iS]:"Importado",s:+c[iSC],w:+c[iW],o:+c[iO],win:(iWin>=0&&WKEYS.includes(c[iWin].toUpperCase()))?c[iWin].toUpperCase():"I",label:iL>=0?c[iL]:""})});
+  P.free=P.free||[];rows.forEach(r=>{const c=r.split(/[,;\t]/).map(x=>x.replace(/"/g,"").trim());P.free.push({series:iS>=0?c[iS]:"Importado",s:+c[iSC],w:+c[iW],o:+c[iO],win:iWin>=0?classeDeTexto(c[iWin]):"I",label:iL>=0?c[iL]:""})});
   initUI();$("tabP").click();status(rows.length+" pontos importados")};rd.readAsText(f);e.target.value=""});
 
 function initUI(){pendingDel=null;$("confirmBox").hidden=true;renderPTabs();renderDTabs();renderSeries();renderFree();Object.entries(optMap).forEach(([id,k])=>$(id).checked=!!P.opts[k]);$("optView").value=P.opts.view||"both";$("optStep").value=String(P.opts.step||10);$("optSize").value=P.opts.size||7;
