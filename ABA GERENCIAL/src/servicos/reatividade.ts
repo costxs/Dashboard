@@ -38,6 +38,10 @@ export interface EstiloOriginPayload {
   legend_fontsize?: number
   legend_ncol?: number
   eixos_do_zero?: boolean
+  /** idioma dos textos padrão do gráfico (o backend antigo ignora) */
+  idioma?: 'pt' | 'en'
+  /** textos da legenda trocados, na ordem das entradas; vazio = padrão */
+  rotulos_legenda?: (string | null)[] | null
 }
 
 export async function listarEnsaiosReatividade(amostraId?: string): Promise<ReatividadeEnsaio[]> {

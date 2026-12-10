@@ -6,7 +6,9 @@
 //   - Exportação imediata em PNG (300 dpi), SVG vetorial, PDF e CSV (tenta backend Matplotlib Origin e possui
 //     renderização local de alta resolução 300 dpi garantida mesmo offline).
 import React, { useMemo, useRef, useState } from "react";
-import { Download, FileSpreadsheet, FileText, Grid3x3, Image as ImageIcon, Move } from "lucide-react";
+import { Download, FileSpreadsheet, FileText, Grid3x3, Image as ImageIcon, Move, PenLine } from "lucide-react";
+import { useIdiomaGraficos } from "../idiomaGraficos";
+import { BotaoIdiomaGraficos } from "../BotaoIdiomaGraficos";
 
 export interface PontoRdaGrafico {
   x: number;
@@ -30,17 +32,17 @@ export interface PontoMediaLevichGrafico {
 
 export type GrandezaYRda = "h" | "delta_h_mmol" | "ca_mmol" | "mg_mmol";
 
-function fmtVirgula(v: number | null | undefined, casas = 4): string {
+function fmtVirgula(v: number | null | undefined, casas = 4, en = false): string {
   if (v == null || !Number.isFinite(v)) return "—";
-  return v.toLocaleString("pt-BR", { minimumFractionDigits: casas, maximumFractionDigits: casas });
+  return v.toLocaleString(en ? "en-US" : "pt-BR", { minimumFractionDigits: casas, maximumFractionDigits: casas });
 }
 
-function fmtCientifico(v: number | null | undefined, casas = 2): string {
+function fmtCientifico(v: number | null | undefined, casas = 2, en = false): string {
   if (v == null || !Number.isFinite(v)) return "—";
   if (v === 0) return "0";
   const exp = Math.floor(Math.log10(Math.abs(v)));
   const mant = v / 10 ** exp;
-  return `${mant.toFixed(casas).replace(".", ",")}×10^${exp}`;
+  return `${en ? mant.toFixed(casas) : mant.toFixed(casas).replace(".", ",")}×10^${exp}`;
 }
 
 function regressaoLinear(xs: number[], ys: number[]): { inclinacao: number; intercepto: number; r2: number } | null {
@@ -137,14 +139,67 @@ function construirEscalaOrigin(
   return { min, max: max > min ? max : min + passo, passo, maiores, menores, casas, cientifico };
 }
 
-function formatarTickOrigin(v: number, esc: EscalaOrigin): string {
+function formatarTickOrigin(v: number, esc: EscalaOrigin, en = false): string {
   if (Math.abs(v) < esc.passo * 1e-9) return "0";
   if (esc.cientifico) {
     const exp = Math.floor(Math.log10(Math.abs(v)));
     const mant = v / 10 ** exp;
-    return `${mant.toFixed(1).replace(".", ",")}E${exp >= 0 ? `+${exp}` : exp}`;
+    return `${en ? mant.toFixed(1) : mant.toFixed(1).replace(".", ",")}E${exp >= 0 ? `+${exp}` : exp}`;
   }
-  return v.toLocaleString("pt-BR", { minimumFractionDigits: esc.casas, maximumFractionDigits: esc.casas });
+  return v.toLocaleString(en ? "en-US" : "pt-BR", { minimumFractionDigits: esc.casas, maximumFractionDigits: esc.casas });
+}
+
+/** Caixa para trocar os textos da legenda (vazio = texto padrão). */
+function EditorTextosLegenda({
+  itens,
+  valores,
+  onMudar,
+  onRestaurar,
+}: {
+  itens: { chave: string; padrao: string }[];
+  valores: Record<string, string>;
+  onMudar: (chave: string, valor: string) => void;
+  onRestaurar: () => void;
+}) {
+  return (
+    <div className="mb-3 rounded-md border border-[var(--color-neutral-200,#e5e7eb)] bg-white p-2.5 text-[12px]">
+      <p className="m-0 mb-2 text-[11px] text-[var(--color-neutral-500)]">
+        Textos da legenda (deixe em branco para usar o padrão). Valem para a tela e para a exportação.
+      </p>
+      <div className="grid gap-2 sm:grid-cols-2">
+        {itens.map((it) => (
+          <input
+            key={it.chave}
+            type="text"
+            value={valores[it.chave] ?? ""}
+            placeholder={it.padrao}
+            onChange={(e) => onMudar(it.chave, e.target.value)}
+            className="input !py-0.5 !px-2 text-xs w-full"
+          />
+        ))}
+      </div>
+      {Object.values(valores).some((v) => v.trim()) && (
+        <button type="button" onClick={onRestaurar} className="mt-1.5 cursor-pointer text-[var(--color-blue)] hover:underline">
+          Restaurar textos padrão
+        </button>
+      )}
+    </div>
+  );
+}
+
+function BotaoEditarLegenda({ ativo, onClick }: { ativo: boolean; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={ativo}
+      onClick={onClick}
+      className={`inline-flex cursor-pointer items-center gap-1 rounded-md border px-2.5 py-1 text-[12px] font-medium ${
+        ativo ? "border-[var(--color-blue-200,#bfdbfe)] bg-[var(--color-blue-50,#eff6ff)] text-[var(--color-blue-800)]" : "border-[var(--color-neutral-300)] bg-white text-[var(--color-neutral-600)]"
+      }`}
+    >
+      <PenLine size={13} /> Editar legenda
+    </button>
+  );
 }
 
 function baixarBlob(blob: Blob, nomeArquivo: string) {
@@ -326,6 +381,10 @@ export const GraficoOriginHTempo: React.FC<PropsGraficoOriginHTempo> = ({
   const [exportando, setExportando] = useState<string | null>(null);
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
   const [legendaXY, setLegendaXY] = useState<{ x: number; y: number }>({ x: 0.44, y: 0.05 });
+  const [idioma] = useIdiomaGraficos();
+  const en = idioma === "en";
+  const [editandoLegenda, setEditandoLegenda] = useState(false);
+  const [textosLegenda, setTextosLegenda] = useState<Record<string, string>>({});
   const arrasteRef = useRef<{ iniMouseX: number; iniMouseY: number; iniX: number; iniY: number } | null>(null);
 
   const temCa = useMemo(
@@ -387,16 +446,16 @@ export const GraficoOriginHTempo: React.FC<PropsGraficoOriginHTempo> = ({
 
     const labelEixoY =
       grandeza === "delta_h_mmol"
-        ? "Δ[H⁺] consumido (mmol/L)"
+        ? (en ? "Consumed Δ[H⁺] (mmol/L)" : "Δ[H⁺] consumido (mmol/L)")
         : grandeza === "ca_mmol"
-          ? "[Ca²⁺] liberado (mmol/L)"
+          ? (en ? "Released [Ca²⁺] (mmol/L)" : "[Ca²⁺] liberado (mmol/L)")
           : grandeza === "mg_mmol"
-            ? "[Mg²⁺] liberado (mmol/L)"
+            ? (en ? "Released [Mg²⁺] (mmol/L)" : "[Mg²⁺] liberado (mmol/L)")
             : rotuloY;
 
     const unidadeCurta = grandeza === "h" ? "mol/L" : "mmol/L";
     return { todos: todosConvertidos, usados: u, fora: f, reg, labelEixoY, unidadeCurta, hZero };
-  }, [pontosCompletos, usados, fora, grandeza, c0MolL, retaProp, r2Prop, rotuloY]);
+  }, [pontosCompletos, usados, fora, grandeza, c0MolL, retaProp, r2Prop, rotuloY, en]);
 
   const deltaHTotalMmol = useMemo(() => {
     const hs = dadosAtivos.todos.map((p) => p.h_mol_l ?? (grandeza === "h" ? p.y : null)).filter((v): v is number => v != null);
@@ -441,8 +500,8 @@ export const GraficoOriginHTempo: React.FC<PropsGraficoOriginHTempo> = ({
   const tituloTopo = [
     codigoAmostra,
     sistemaAcido,
-    rotacaoRpm != null ? `${fmtVirgula(rotacaoRpm, 0)} rpm` : null,
-    temperaturaC != null ? `${fmtVirgula(temperaturaC, 0)} °C` : null,
+    rotacaoRpm != null ? `${fmtVirgula(rotacaoRpm, 0, en)} rpm` : null,
+    temperaturaC != null ? `${fmtVirgula(temperaturaC, 0, en)} °C` : null,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -526,9 +585,14 @@ export const GraficoOriginHTempo: React.FC<PropsGraficoOriginHTempo> = ({
             estilo: {
               formato,
               dpi: 300,
-              eixo_x: "Tempo, t (s)",
+              eixo_x: en ? "Time, t (s)" : "Tempo, t (s)",
               eixo_y: dadosAtivos.labelEixoY,
               legend_xy: [legendaXY.x, 1 - legendaXY.y],
+              idioma,
+              // ordem das entradas no backend: fora, janela, reta, TR
+              rotulos_legenda: [...(dadosAtivos.fora.length > 0 ? ["fora"] : []), "usados", ...(reg ? ["reta"] : []), ...(taxaReacao != null ? ["tr"] : [])].map(
+                (k) => textosLegenda[k]?.trim() || null,
+              ),
             },
           },
           token,
@@ -558,18 +622,28 @@ export const GraficoOriginHTempo: React.FC<PropsGraficoOriginHTempo> = ({
   const pontoHover = hoverIdx != null ? dadosAtivos.todos[hoverIdx] ?? null : null;
   const reg = dadosAtivos.reg;
 
+  const padraoLegH: Record<string, string> = {
+    usados: `${en ? "Linear window" : "Janela linear"} (n = ${dadosAtivos.usados.length})`,
+    fora: `${en ? "Outside window" : "Fora da janela"} (n = ${dadosAtivos.fora.length})`,
+    reta: reg ? `${en ? "Linear fit" : "Ajuste linear"} (R² = ${fmtVirgula(reg.r2, 4, en)})` : "",
+    tr: taxaReacao != null ? `${en ? "RR" : "TR"} = ${fmtCientifico(taxaReacao, 2, en)} mol/(cm²·s)` : "",
+  };
+  const textoLegH = (k: string) => textosLegenda[k]?.trim() || padraoLegH[k];
+  const chavesLegH = ["usados", ...(dadosAtivos.fora.length > 0 ? ["fora"] : []), ...(reg ? ["reta"] : []), ...(taxaReacao != null ? ["tr"] : [])];
   const legX = m.esq + legendaXY.x * plotW;
   const legY = m.topo + legendaXY.y * plotH;
   const linhasLegenda = 1 + (dadosAtivos.fora.length > 0 ? 1 : 0) + (reg ? 1 : 0) + (taxaReacao != null ? 1 : 0);
   const legAltura = 14 + linhasLegenda * 17;
-  const legLargura = 278;
+  const legLargura = Math.max(278, ...chavesLegH.map((k) => 40 + textoLegH(k).length * 6.1));
 
   return (
     <div className="rounded-[12px] border border-[var(--color-neutral-300)] bg-[#fafbfc] p-4">
       {/* Barra superior: seletor de grandeza Y + grade + exportação */}
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-[var(--color-neutral-200,#e5e7eb)] pb-3">
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="mr-1 text-[11px] font-bold uppercase tracking-wider text-[var(--color-neutral-600)]">Eixo Y:</span>
+          <BotaoIdiomaGraficos />
+          <BotaoEditarLegenda ativo={editandoLegenda} onClick={() => setEditandoLegenda((v) => !v)} />
+          <span className="ml-1 mr-1 text-[11px] font-bold uppercase tracking-wider text-[var(--color-neutral-600)]">Eixo Y:</span>
           {(
             [
               ["h", mineral === "dolomita" ? (temMg ? "[H⁺] Ca + Mg (mol/L)" : "[H⁺] só Ca (mol/L)") : "[H⁺] (mol/L)", true],
@@ -644,6 +718,15 @@ export const GraficoOriginHTempo: React.FC<PropsGraficoOriginHTempo> = ({
           </button>
         </div>
       </div>
+
+      {editandoLegenda && (
+        <EditorTextosLegenda
+          itens={chavesLegH.map((k) => ({ chave: k, padrao: padraoLegH[k] }))}
+          valores={textosLegenda}
+          onMudar={(k, v) => setTextosLegenda((t) => ({ ...t, [k]: v }))}
+          onRestaurar={() => setTextosLegenda({})}
+        />
+      )}
 
       {/* Corpo: Gráfico Origin à esquerda + Tabela Origin de Ajuste Linear à direita */}
       <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,740px)_1fr]">
@@ -755,7 +838,7 @@ export const GraficoOriginHTempo: React.FC<PropsGraficoOriginHTempo> = ({
                   <line x1={x} y1={m.topo + plotH} x2={x} y2={m.topo + plotH - 7.5} stroke="#111827" strokeWidth={1.3} />
                   <line x1={x} y1={m.topo} x2={x} y2={m.topo + 7.5} stroke="#111827" strokeWidth={1.3} />
                   <text x={x} y={m.topo + plotH + 19} textAnchor="middle" fontSize={11.5} fill="#111827">
-                    {formatarTickOrigin(vx, escX)}
+                    {formatarTickOrigin(vx, escX, en)}
                   </text>
                 </g>
               );
@@ -779,7 +862,7 @@ export const GraficoOriginHTempo: React.FC<PropsGraficoOriginHTempo> = ({
                   <line x1={m.esq} y1={y} x2={m.esq + 7.5} y2={y} stroke="#111827" strokeWidth={1.3} />
                   <line x1={m.esq + plotW} y1={y} x2={m.esq + plotW - 7.5} y2={y} stroke="#111827" strokeWidth={1.3} />
                   <text x={m.esq - 8} y={y + 4} textAnchor="end" fontSize={11.5} fill="#111827">
-                    {formatarTickOrigin(vy, escY)}
+                    {formatarTickOrigin(vy, escY, en)}
                   </text>
                 </g>
               );
@@ -797,7 +880,7 @@ export const GraficoOriginHTempo: React.FC<PropsGraficoOriginHTempo> = ({
 
             {/* Títulos dos eixos */}
             <text x={m.esq + plotW / 2} y={H - 12} textAnchor="middle" fontSize={13} fontWeight="bold" fill="#111827">
-              Tempo, t (s)
+              {en ? "Time, t (s)" : "Tempo, t (s)"}
             </text>
             <text
               x={22}
@@ -821,7 +904,7 @@ export const GraficoOriginHTempo: React.FC<PropsGraficoOriginHTempo> = ({
                   <g key="l-usados">
                     <rect x={11} y={yItem - 8} width={8} height={8} fill="#0f3d6e" stroke="#08203a" strokeWidth={0.9} />
                     <text x={28} y={yItem - 0.5} fontSize={11} fill="#111827">
-                      Janela linear (n = {dadosAtivos.usados.length})
+                      {textoLegH("usados")}
                     </text>
                   </g>,
                 );
@@ -831,7 +914,7 @@ export const GraficoOriginHTempo: React.FC<PropsGraficoOriginHTempo> = ({
                     <g key="l-fora">
                       <circle cx={15} cy={yItem - 4} r={4} fill="#ffffff" stroke="#64748b" strokeWidth={1.5} />
                       <text x={28} y={yItem - 0.5} fontSize={11} fill="#475569">
-                        Fora da janela (n = {dadosAtivos.fora.length})
+                        {textoLegH("fora")}
                       </text>
                     </g>,
                   );
@@ -842,7 +925,7 @@ export const GraficoOriginHTempo: React.FC<PropsGraficoOriginHTempo> = ({
                     <g key="l-reta">
                       <line x1={7} y1={yItem - 4} x2={23} y2={yItem - 4} stroke="#c0392b" strokeWidth={2} />
                       <text x={28} y={yItem - 0.5} fontSize={11} fill="#111827">
-                        Ajuste linear (R² = {fmtVirgula(reg.r2, 4)})
+                        {textoLegH("reta")}
                       </text>
                     </g>,
                   );
@@ -852,7 +935,7 @@ export const GraficoOriginHTempo: React.FC<PropsGraficoOriginHTempo> = ({
                   itens.push(
                     <g key="l-tr">
                       <text x={11} y={yItem - 0.5} fontSize={11} fontWeight="bold" fill="#0f3d6e">
-                        TR = {fmtCientifico(taxaReacao, 2)} mol/(cm²·s)
+                        {textoLegH("tr")}
                       </text>
                     </g>,
                   );
@@ -987,6 +1070,10 @@ export const GraficoOriginLevich: React.FC<PropsGraficoOriginLevich> = ({
   const [mostrarGrade, setMostrarGrade] = useState(true);
   const [exportando, setExportando] = useState<string | null>(null);
   const [legendaXY, setLegendaXY] = useState<{ x: number; y: number }>({ x: 0.04, y: 0.05 });
+  const [idioma] = useIdiomaGraficos();
+  const en = idioma === "en";
+  const [editandoLegenda, setEditandoLegenda] = useState(false);
+  const [textosLegenda, setTextosLegenda] = useState<Record<string, string>>({});
   const arrasteRef = useRef<{ iniMouseX: number; iniMouseY: number; iniX: number; iniY: number } | null>(null);
 
   if (!medias.length) {
@@ -1076,7 +1163,16 @@ export const GraficoOriginLevich: React.FC<PropsGraficoOriginLevich> = ({
             regime: regime ?? null,
             nome_serie: nomeSerie ?? null,
             mostrar_grade: mostrarGrade,
-            estilo: { formato, dpi: 300, legend_xy: [legendaXY.x, 1 - legendaXY.y] },
+            estilo: {
+              formato,
+              dpi: 300,
+              legend_xy: [legendaXY.x, 1 - legendaXY.y],
+              idioma,
+              // ordem das entradas no backend: discos, reta, médias, difusividade
+              rotulos_legenda: [...(discos.length > 0 ? ["discos"] : []), ...(reg ? ["reta"] : []), "media", ...(dCm2S != null ? ["dif"] : [])].map(
+                (k) => textosLegenda[k]?.trim() || null,
+              ),
+            },
           },
           token,
           urlGraficos,
@@ -1102,6 +1198,15 @@ export const GraficoOriginLevich: React.FC<PropsGraficoOriginLevich> = ({
   const legX = m.esq + legendaXY.x * plotW;
   const legY = m.topo + legendaXY.y * plotH;
   const linhasLeg = 1 + (discos.length > 0 ? 1 : 0) + (reg ? 1 : 0) + (dCm2S != null ? 1 : 0);
+  const padraoLegL: Record<string, string> = {
+    media: en ? "Mean per rotation ± SD" : "Média por rotação ± DP",
+    discos: `${en ? "Individual disks" : "Discos individuais"} (n = ${discos.length})`,
+    reta: reg ? `Slope = ${fmtCientifico(reg.inclinacao, 2, en)} (R² = ${fmtVirgula(reg.r2, 4, en)})` : "",
+    dif: dCm2S != null ? `${sc != null ? `Sc = ${fmtVirgula(sc, 1, en)} · ` : ""}D = ${fmtCientifico(dCm2S, 2, en)} cm²/s` : "",
+  };
+  const textoLegL = (k: string) => textosLegenda[k]?.trim() || padraoLegL[k];
+  const chavesLegL = ["media", ...(discos.length > 0 ? ["discos"] : []), ...(reg ? ["reta"] : []), ...(dCm2S != null ? ["dif"] : [])];
+  const largLegL = Math.max(286, ...chavesLegL.map((k) => 40 + textoLegL(k).length * 6.1));
 
   return (
     <div className="rounded-[12px] border border-[var(--color-neutral-300)] bg-[#fafbfc] p-4">
@@ -1117,6 +1222,8 @@ export const GraficoOriginLevich: React.FC<PropsGraficoOriginLevich> = ({
           >
             <Grid3x3 size={13} /> Grade
           </button>
+          <BotaoEditarLegenda ativo={editandoLegenda} onClick={() => setEditandoLegenda((v) => !v)} />
+          <BotaoIdiomaGraficos />
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="mr-1 inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-[var(--color-neutral-600)]">
@@ -1136,6 +1243,15 @@ export const GraficoOriginLevich: React.FC<PropsGraficoOriginLevich> = ({
           </button>
         </div>
       </div>
+
+      {editandoLegenda && (
+        <EditorTextosLegenda
+          itens={chavesLegL.map((k) => ({ chave: k, padrao: padraoLegL[k] }))}
+          valores={textosLegenda}
+          onMudar={(k, v) => setTextosLegenda((t) => ({ ...t, [k]: v }))}
+          onRestaurar={() => setTextosLegenda({})}
+        />
+      )}
 
       <div className="mx-auto max-w-[820px] rounded-lg border border-[var(--color-neutral-300)] bg-white p-2">
         <svg ref={svgRef} viewBox={`0 0 ${W} ${H}`} className="block h-auto w-full select-none" style={{ fontFamily: "Arial, Helvetica, sans-serif" }}>
@@ -1202,7 +1318,7 @@ export const GraficoOriginLevich: React.FC<PropsGraficoOriginLevich> = ({
                 <line x1={x} y1={m.topo + plotH} x2={x} y2={m.topo + plotH - 7.5} stroke="#111827" strokeWidth={1.3} />
                 <line x1={x} y1={m.topo} x2={x} y2={m.topo + 7.5} stroke="#111827" strokeWidth={1.3} />
                 <text x={x} y={m.topo + plotH + 19} textAnchor="middle" fontSize={11.5} fill="#111827">
-                  {formatarTickOrigin(vx, escX)}
+                  {formatarTickOrigin(vx, escX, en)}
                 </text>
               </g>
             );
@@ -1225,7 +1341,7 @@ export const GraficoOriginLevich: React.FC<PropsGraficoOriginLevich> = ({
                 <line x1={m.esq} y1={y} x2={m.esq + 7.5} y2={y} stroke="#111827" strokeWidth={1.3} />
                 <line x1={m.esq + plotW} y1={y} x2={m.esq + plotW - 7.5} y2={y} stroke="#111827" strokeWidth={1.3} />
                 <text x={m.esq - 8} y={y + 4} textAnchor="end" fontSize={11} fill="#111827">
-                  {formatarTickOrigin(vy, escY)}
+                  {formatarTickOrigin(vy, escY, en)}
                 </text>
               </g>
             );
@@ -1241,20 +1357,20 @@ export const GraficoOriginLevich: React.FC<PropsGraficoOriginLevich> = ({
           })}
 
           <text x={m.esq + plotW / 2} y={H - 12} textAnchor="middle" fontSize={13} fontWeight="bold" fill="#111827">
-            √ω (rad/s)^0,5
+            {en ? "√ω (rad/s)^0.5" : "√ω (rad/s)^0,5"}
           </text>
           <text x={22} y={m.topo + plotH / 2} textAnchor="middle" fontSize={13} fontWeight="bold" fill="#111827" transform={`rotate(-90 22 ${m.topo + plotH / 2})`}>
-            TR (mol/cm²·s)
+            {en ? "RR (mol/cm²·s)" : "TR (mol/cm²·s)"}
           </text>
 
           <g transform={`translate(${legX}, ${legY})`} onMouseDown={iniciarArraste} className="cursor-move">
-            <rect x={0} y={0} width={286} height={14 + linhasLeg * 17} fill="#ffffff" fillOpacity={0.96} stroke="#111827" strokeWidth={1.1} />
+            <rect x={0} y={0} width={largLegL} height={14 + linhasLeg * 17} fill="#ffffff" fillOpacity={0.96} stroke="#111827" strokeWidth={1.1} />
             {(() => {
               let yL = 17;
               const els: React.ReactNode[] = [
                 <g key="lm">
                   <rect x={11} y={yL - 8} width={8} height={8} fill="#0f3d6e" stroke="#08203a" strokeWidth={0.9} />
-                  <text x={28} y={yL - 0.5} fontSize={11} fill="#111827">Média por rotação ± DP</text>
+                  <text x={28} y={yL - 0.5} fontSize={11} fill="#111827">{textoLegL("media")}</text>
                 </g>,
               ];
               if (discos.length > 0) {
@@ -1262,7 +1378,7 @@ export const GraficoOriginLevich: React.FC<PropsGraficoOriginLevich> = ({
                 els.push(
                   <g key="ld">
                     <circle cx={15} cy={yL - 4} r={4} fill="#ffffff" stroke="#64748b" strokeWidth={1.5} />
-                    <text x={28} y={yL - 0.5} fontSize={11} fill="#475569">Discos individuais (n = {discos.length})</text>
+                    <text x={28} y={yL - 0.5} fontSize={11} fill="#475569">{textoLegL("discos")}</text>
                   </g>,
                 );
               }
@@ -1272,7 +1388,7 @@ export const GraficoOriginLevich: React.FC<PropsGraficoOriginLevich> = ({
                   <g key="lr">
                     <line x1={7} y1={yL - 4} x2={23} y2={yL - 4} stroke="#c0392b" strokeWidth={2} />
                     <text x={28} y={yL - 0.5} fontSize={11} fill="#111827">
-                      Slope = {fmtCientifico(reg.inclinacao, 2)} (R² = {fmtVirgula(reg.r2, 4)})
+                      {textoLegL("reta")}
                     </text>
                   </g>,
                 );
@@ -1282,7 +1398,7 @@ export const GraficoOriginLevich: React.FC<PropsGraficoOriginLevich> = ({
                 els.push(
                   <g key="ldif">
                     <text x={11} y={yL - 0.5} fontSize={11} fontWeight="bold" fill="#0f3d6e">
-                      {sc != null ? `Sc = ${fmtVirgula(sc, 1)} · ` : ""}D = {fmtCientifico(dCm2S, 2)} cm²/s
+                      {textoLegL("dif")}
                     </text>
                   </g>,
                 );

@@ -2,7 +2,15 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { Check, Disc, FlaskConical, Loader2, Sparkles } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
 import { cadastrarEstatica } from '../../reatividade/gravarRda'
-import { listarAmostras, listarLitologias, listarProjetos, listarSistemasAcidos, type AmostraResumo } from '../../servicos/api'
+import {
+  buscarAmostraPorCodigo,
+  listarAmostras,
+  listarLitologias,
+  listarProjetos,
+  listarSistemasAcidos,
+  salvarAmostra,
+  type AmostraResumo,
+} from '../../servicos/api'
 import { useContexto } from '../../store/useContexto'
 import type { Litologia, Projeto, SistemaAcido } from '../../tipos/banco'
 import { fmt, fmtData, mensagemErro } from '../../utils/formatacao'
@@ -57,6 +65,9 @@ export const SecaoMiniplugsEstatica: React.FC = () => {
   const [comprimentoCm, setComprimentoCm] = useState('2.54')
   const [massaSecaG, setMassaSecaG] = useState('')
   const [amostraOrigem, setAmostraOrigem] = useState('')
+  // Rocha mãe (opcional): achada no banco, ou nova (é criada ao gravar o ensaio)
+  const [rochaMae, setRochaMae] = useState<{ estado: 'vazio' | 'buscando' | 'achada' | 'nova'; amostra?: AmostraResumo }>({ estado: 'vazio' })
+  const [pocoRochaMae, setPocoRochaMae] = useState('')
   const [obsMiniplug, setObsMiniplug] = useState('')
   const [codigoExistente, setCodigoExistente] = useState('')
 
@@ -147,6 +158,43 @@ export const SecaoMiniplugsEstatica: React.FC = () => {
     }
   }, [areaSugerida, areaEditadaManual])
 
+  useEffect(() => {
+    const cod = amostraOrigem.trim().toUpperCase()
+    if (!cod) {
+      setRochaMae({ estado: 'vazio' })
+      return
+    }
+    const local = amostras.find((a) => a.codigo?.toUpperCase() === cod)
+    if (local) {
+      setRochaMae({ estado: 'achada', amostra: local })
+      return
+    }
+    setRochaMae({ estado: 'buscando' })
+    let cancelado = false
+    const timer = setTimeout(() => {
+      buscarAmostraPorCodigo(cod)
+        .then((a) => {
+          if (!cancelado) setRochaMae(a ? { estado: 'achada', amostra: a } : { estado: 'nova' })
+        })
+        .catch(() => {
+          if (!cancelado) setRochaMae({ estado: 'nova' })
+        })
+    }, 400)
+    return () => {
+      cancelado = true
+      clearTimeout(timer)
+    }
+  }, [amostraOrigem, amostras])
+
+  /** Rochas mães sugeridas: o que não é miniplug, filtrado pelo que foi digitado. */
+  const sugestoesRochaMae = useMemo(() => {
+    const q = amostraOrigem.trim().toUpperCase()
+    return amostras
+      .filter((a) => a.tipo_amostra !== 'mini_plug')
+      .filter((a) => !q || a.codigo?.toUpperCase().includes(q))
+      .slice(0, 50)
+  }, [amostras, amostraOrigem])
+
   const calculosAoVivo = useMemo(() => {
     const m0 = nOuNull(massaInicialG)
     const mf = nOuNull(massaFinalG)
@@ -181,8 +229,32 @@ export const SecaoMiniplugsEstatica: React.FC = () => {
       return
     }
 
+    const codRochaMae = amostraOrigem.trim().toUpperCase()
+    const criarRochaMae = modoMiniplug === 'novo' && !!codRochaMae && rochaMae.estado !== 'achada'
+    if (criarRochaMae && tipoOrigem === 'testemunho' && !pocoRochaMae.trim()) {
+      setMsg({ tipo: 'erro', texto: `A rocha mãe ${codRochaMae} não está cadastrada e é de testemunho: informe o poço para criá-la.` })
+      return
+    }
+
     setSalvando(true)
     try {
+      let rochaCriada: string | null = null
+      if (criarRochaMae) {
+        // confere de novo no banco (pode ter sido cadastrada em outro projeto que esta lista não mostra)
+        const jaExiste = await buscarAmostraPorCodigo(codRochaMae).catch(() => null)
+        if (!jaExiste) {
+          await salvarAmostra({
+            codigo: codRochaMae,
+            projeto_id: projetoId,
+            litologia,
+            tipo_origem: tipoOrigem,
+            poco: tipoOrigem === 'testemunho' ? pocoRochaMae.trim() : null,
+            tipo_amostra: 'plug',
+            observacoes: 'Rocha mãe criada no cadastro de miniplug (dissolução estática).',
+          })
+          rochaCriada = codRochaMae
+        }
+      }
       const r = await cadastrarEstatica(supabase, {
         amostra:
           modoMiniplug === 'existente'
@@ -195,7 +267,7 @@ export const SecaoMiniplugsEstatica: React.FC = () => {
                 diametro_cm: nOuNull(diametroCm),
                 comprimento_cm: nOuNull(comprimentoCm),
                 massa_seca_g: nOuNull(massaSecaG) ?? m0,
-                amostra_origem: amostraOrigem.trim() || null,
+                amostra_origem: codRochaMae || null,
                 observacoes: obsMiniplug.trim() || null,
               },
         ensaio: {
@@ -215,7 +287,9 @@ export const SecaoMiniplugsEstatica: React.FC = () => {
 
       setMsg({
         tipo: 'sucesso',
-        texto: `Gravado no miniplug ${r.codigo} (${r.amostra_nova ? 'novo' : 'existente'}).`,
+        texto:
+          `Gravado no miniplug ${r.codigo} (${r.amostra_nova ? 'novo' : 'existente'}).` +
+          (rochaCriada ? ` Rocha mãe ${rochaCriada} criada no projeto.` : ''),
       })
       setCodigo('')
       setMassaInicialG('')
@@ -355,19 +429,41 @@ export const SecaoMiniplugsEstatica: React.FC = () => {
                   />
                   <div>
                     <Input
-                      label="Cortado de (código da amostra)"
+                      label="Rocha mãe (opcional)"
                       list="lista-amostras-origem"
-                      placeholder="Ex.: IL076 (opcional)"
+                      placeholder="Código da rocha de onde foi cortado, ex.: IL076"
                       value={amostraOrigem}
                       onChange={(e) => setAmostraOrigem(e.target.value)}
                     />
                     <datalist id="lista-amostras-origem">
-                      {amostras.map((a) => (
+                      {sugestoesRochaMae.map((a) => (
                         <option key={a.id} value={a.codigo}>
                           {a.codigo} · {a.litologia}
                         </option>
                       ))}
                     </datalist>
+                    {rochaMae.estado === 'buscando' && (
+                      <p className="mt-1 text-[11px] text-[var(--color-neutral-500)]">Procurando…</p>
+                    )}
+                    {rochaMae.estado === 'achada' && rochaMae.amostra && (
+                      <p className="mt-1 text-[11px] text-emerald-700">
+                        <Check size={11} className="inline" /> Cadastrada: {rochaMae.amostra.codigo} · {rochaMae.amostra.litologia}
+                        {rochaMae.amostra.projeto ? ` · ${rochaMae.amostra.projeto}` : ''}
+                      </p>
+                    )}
+                    {rochaMae.estado === 'nova' && (
+                      <p className="mt-1 text-[11px] text-amber-700">
+                        Não cadastrada: será criada como rocha ({litologia || 'litologia do miniplug'}) neste projeto ao gravar.
+                      </p>
+                    )}
+                    {rochaMae.estado === 'nova' && tipoOrigem === 'testemunho' && (
+                      <Input
+                        label="Poço da rocha mãe"
+                        obrigatorio
+                        value={pocoRochaMae}
+                        onChange={(e) => setPocoRochaMae(e.target.value)}
+                      />
+                    )}
                   </div>
                   <div className="sm:col-span-2">
                     <Input

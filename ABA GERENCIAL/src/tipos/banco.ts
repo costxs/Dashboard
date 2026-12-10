@@ -362,6 +362,8 @@ export interface ConfigGraficoReatividade {
   eixo_y?: string
   /** cores das séries do gráfico de Perda de Massa (sobrepõe o padrão) */
   cores_series?: string[]
+  /** textos da legenda trocados pelo usuário, por tipo de gráfico, na ordem das entradas ('' = padrão) */
+  rotulos_legenda?: Partial<Record<'t50' | 'perda_massa' | 'log_log' | 'aa', string[]>>
 }
 
 export type GeometriaReatividade = 'mini_plug' | 'disco'

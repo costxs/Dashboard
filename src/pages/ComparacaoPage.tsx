@@ -41,7 +41,7 @@ interface Serie {
   id: string;
   nome: string;
   amostras: string[];
-  // aparência escolhida no "Personalizar gráfico" (sem valor = padrão do Origin pela ordem)
+  // aparência escolhida no "Personalizar gráfico" 
   cor?: string;
   marcador?: Marcador;
   vazado?: boolean;

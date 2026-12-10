@@ -71,6 +71,8 @@ import {
   EditorGraficoOriginLegenda,
   type ItemLegendaPreview,
 } from './EditorGraficoOriginLegenda'
+import { useIdiomaGraficos, tr } from './idiomaGraficos'
+import { BotaoIdiomaGraficos } from './BotaoIdiomaGraficos'
 import { CampoAmostraEnsaio } from './CampoAmostraEnsaio'
 import { GradeDissolucao, StatusMiniPlug } from './GradeDissolucao'
 import { codigoMiniPlug, sugestaoMiniPlug } from './miniPlugs'
@@ -147,6 +149,7 @@ const CONFIG_GRAFICO_PADRAO: Required<ConfigGraficoReatividade> = {
   eixo_x: '',
   eixo_y: '',
   cores_series: [...CORES_SERIES],
+  rotulos_legenda: {},
 }
 
 function formInicial(): FormEnsaio {
@@ -247,6 +250,7 @@ export const DissolucaoEstaticaPanel: React.FC = () => {
   const [mostrarCalibracao, setMostrarCalibracao] = useState(false)
   const [mostrarEstilo, setMostrarEstilo] = useState(false)
   const [configGrafico, setConfigGrafico] = useState<Required<ConfigGraficoReatividade>>(CONFIG_GRAFICO_PADRAO)
+  const [idiomaGrafico] = useIdiomaGraficos()
 
   // Sobreposição comparativa (outros ensaios da mesma rocha/litologia)
   const [compararIds, setCompararIds] = useState<string[]>([])
@@ -555,12 +559,14 @@ export const DissolucaoEstaticaPanel: React.FC = () => {
     [resumoEstagios],
   )
 
-  const itensLegendaPreview: ItemLegendaPreview[] = useMemo(() => {
+  const en = idiomaGrafico === 'en'
+  // Rótulos padrão da legenda, na mesma ordem em que o backend desenha as entradas
+  const itensLegendaPadrao: ItemLegendaPreview[] = useMemo(() => {
     if (tipoGrafico === 't50') {
       return [
-        { cor: '#dc2626', rotulo: 'Ajuste linear (m × t)' },
-        { cor: '#111827', rotulo: 'Pontos piloto (m0, mf)' },
-        { cor: '#1d4ed8', rotulo: calcT50 ? `t50 = ${calcT50.t50Min.toFixed(2)} min` : 't50 estimado' },
+        { cor: '#dc2626', rotulo: tr(idiomaGrafico, 'Ajuste linear (m × t)', 'Linear fit (m × t)') },
+        { cor: '#111827', rotulo: tr(idiomaGrafico, 'Pontos piloto (m0, mf)', 'Pilot test points (m0, mf)') },
+        { cor: '#1d4ed8', rotulo: calcT50 ? `t50 = ${calcT50.t50Min.toFixed(2)} min` : tr(idiomaGrafico, 't50 estimado', 'Estimated t50') },
       ]
     }
     if (tipoGrafico === 'perda_massa') {
@@ -568,17 +574,33 @@ export const DissolucaoEstaticaPanel: React.FC = () => {
     }
     if (tipoGrafico === 'log_log') {
       return [
-        { cor: '#1f4e78', rotulo: 'Massa inicial (média)' },
-        { cor: '#b81d24', rotulo: 'Massa final (média)' },
+        { cor: '#1f4e78', rotulo: tr(idiomaGrafico, 'Massa inicial (média)', 'Initial mass (mean)') },
+        { cor: '#b81d24', rotulo: tr(idiomaGrafico, 'Massa final (média)', 'Final mass (mean)') },
       ]
     }
     const items: ItemLegendaPreview[] = [{ cor: '#005a32', rotulo: '[Ca²⁺] (mol/L)' }]
     if (incluirMg && estagiosComAA.some((e) => e.mg_media_mol_l != null)) {
       items.push({ cor: '#2b5c8f', rotulo: '[Mg²⁺] (mol/L)' })
     }
-    items.push({ cor: '#8c2d04', rotulo: '[H⁺] residual (mol/L)' })
+    items.push({ cor: '#8c2d04', rotulo: tr(idiomaGrafico, '[H⁺] residual (mol/L)', 'Residual [H⁺] (mol/L)') })
     return items
-  }, [tipoGrafico, calcT50, seriesPerdaMassa, incluirMg, estagiosComAA])
+  }, [tipoGrafico, calcT50, seriesPerdaMassa, incluirMg, estagiosComAA, idiomaGrafico])
+
+  const rotulosEditados = useMemo(
+    () => configGrafico.rotulos_legenda?.[tipoGrafico] ?? [],
+    [configGrafico.rotulos_legenda, tipoGrafico],
+  )
+  const itensLegendaPreview: ItemLegendaPreview[] = useMemo(
+    () => itensLegendaPadrao.map((it, i) => ({ ...it, rotulo: rotulosEditados[i]?.trim() || it.rotulo })),
+    [itensLegendaPadrao, rotulosEditados],
+  )
+  const mudarRotuloLegenda = (idx: number, valor: string) =>
+    setConfigGrafico((c) => {
+      const atual = [...(c.rotulos_legenda?.[tipoGrafico] ?? [])]
+      while (atual.length <= idx) atual.push('')
+      atual[idx] = valor
+      return { ...c, rotulos_legenda: { ...(c.rotulos_legenda ?? {}), [tipoGrafico]: atual } }
+    })
 
   const estiloPayload = useCallback(
     (formato: 'png' | 'svg' | 'pdf', dpi: number): EstiloOriginPayload => ({
@@ -598,8 +620,10 @@ export const DissolucaoEstaticaPanel: React.FC = () => {
       titulo: configGrafico.titulo.trim() || null,
       eixo_x: configGrafico.eixo_x.trim() || null,
       eixo_y: configGrafico.eixo_y.trim() || null,
+      idioma: idiomaGrafico,
+      rotulos_legenda: rotulosEditados.some((r) => r.trim()) ? rotulosEditados.map((r) => r.trim() || null) : null,
     }),
-    [configGrafico],
+    [configGrafico, idiomaGrafico, rotulosEditados],
   )
 
   const pedirGrafico = useCallback(
@@ -636,14 +660,14 @@ export const DissolucaoEstaticaPanel: React.FC = () => {
         return gerarGraficoPerdaMassaBlob(
           {
             series: [
-              serie('Massa inicial (média)', '#1f4e78', 's', logLog.map((p) => p.log_m0)),
-              serie('Massa final (média)', '#b81d24', 'o', logLog.map((p) => p.log_mf)),
+              serie(tr(idiomaGrafico, 'Massa inicial (média)', 'Initial mass (mean)'), '#1f4e78', 's', logLog.map((p) => p.log_m0)),
+              serie(tr(idiomaGrafico, 'Massa final (média)', 'Final mass (mean)'), '#b81d24', 'o', logLog.map((p) => p.log_mf)),
             ],
             estilo: {
               ...estilo,
-              titulo: 'Log da massa × tempo',
-              eixo_x: 'Tempo médio (s)',
-              eixo_y: '$\\log_{10}$ [massa média (g)]',
+              titulo: estilo.titulo ?? tr(idiomaGrafico, 'Log da massa × tempo', 'Log of mass × time'),
+              eixo_x: estilo.eixo_x ?? tr(idiomaGrafico, 'Tempo médio (s)', 'Mean time (s)'),
+              eixo_y: estilo.eixo_y ?? tr(idiomaGrafico, '$\\log_{10}$ [massa média (g)]', '$\\log_{10}$ [mean mass (g)]'),
               mostrar_barras_erro: false,
             },
           },
@@ -666,7 +690,7 @@ export const DissolucaoEstaticaPanel: React.FC = () => {
         sinal,
       )
     },
-    [tipoGrafico, sondagemEscolhida, calcT50, seriesPerdaMassa, logLog, configGrafico.partir_do_zero, estagiosComAA, incluirMg, estiloPayload],
+    [tipoGrafico, sondagemEscolhida, calcT50, seriesPerdaMassa, logLog, configGrafico.partir_do_zero, estagiosComAA, incluirMg, estiloPayload, idiomaGrafico],
   )
 
   // Atualiza a prévia PNG automaticamente (com debounce)
@@ -2232,6 +2256,7 @@ export const DissolucaoEstaticaPanel: React.FC = () => {
 
           {/* Opções rápidas do Origin */}
           <div className="flex flex-wrap items-center gap-3 text-xs text-[var(--color-neutral-700)]">
+            <BotaoIdiomaGraficos />
             <label className="flex items-center gap-1.5 cursor-pointer">
               <input
                 type="checkbox"
@@ -2380,6 +2405,47 @@ export const DissolucaoEstaticaPanel: React.FC = () => {
                     />
                   </label>
                 </div>
+              </div>
+
+              {/* Textos da legenda */}
+              <div>
+                <p className="mb-2 font-semibold uppercase tracking-wide text-[var(--color-blue-800)]">Textos da legenda</p>
+                {itensLegendaPadrao.length > 0 ? (
+                  <>
+                    <p className="mb-2 text-[11px] text-[var(--color-neutral-500)]">
+                      Deixe em branco para usar o texto padrão{en ? ' (em inglês)' : ''}.
+                      {tipoGrafico === 'perda_massa' && ' Na Perda de Massa troca o nome da série; a equação e o R² continuam.'}
+                      {' '}Vale só para este tipo de gráfico; use "Salvar estilo no ensaio" para gravar.
+                    </p>
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      {itensLegendaPadrao.map((item, idx) => (
+                        <label key={idx} className="flex items-center gap-2">
+                          <span className="inline-block h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: item.cor }} />
+                          <input
+                            type="text"
+                            value={rotulosEditados[idx] ?? ''}
+                            placeholder={item.rotulo}
+                            onChange={(e) => mudarRotuloLegenda(idx, e.target.value)}
+                            className="input !py-0.5 !px-2 text-xs w-full"
+                          />
+                        </label>
+                      ))}
+                    </div>
+                    {rotulosEditados.some((r) => r.trim()) && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setConfigGrafico((c) => ({ ...c, rotulos_legenda: { ...(c.rotulos_legenda ?? {}), [tipoGrafico]: [] } }))
+                        }
+                        className="mt-1 text-[var(--color-blue)] hover:underline cursor-pointer"
+                      >
+                        Restaurar textos padrão da legenda
+                      </button>
+                    )}
+                  </>
+                ) : (
+                  <p className="text-[var(--color-neutral-500)]">Preencha os dados para listar as entradas da legenda.</p>
+                )}
               </div>
 
               {/* Cores das séries */}

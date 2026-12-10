@@ -10,6 +10,7 @@ Endpoints:
 """
 from __future__ import annotations
 
+from contextvars import ContextVar
 from io import BytesIO
 from typing import List, Literal, Optional, Tuple
 
@@ -49,6 +50,10 @@ class EstiloGraficoOrigin(BaseModel):
     legend_ncol: int = Field(default=1, ge=1, le=4)
     # perda de massa: eixos começando em 0
     eixos_do_zero: bool = False
+    # idioma dos textos padrão (títulos, eixos, legenda) e do separador decimal
+    idioma: Literal["pt", "en"] = "pt"
+    # textos da legenda trocados pelo usuário, na ordem das entradas; vazio/None = mantém o padrão
+    rotulos_legenda: Optional[List[Optional[str]]] = None
 
 
 class PedidoGraficoT50(BaseModel):
@@ -169,6 +174,7 @@ def _criar_figura_origin(estilo: EstiloGraficoOrigin):
         "xtick.minor.size": 3,
         "ytick.minor.size": 3,
     })
+    _IDIOMA.set(estilo.idioma)
     fig, ax = plt.subplots(
         figsize=(estilo.largura_cm / 2.54, estilo.altura_cm / 2.54),
         dpi=estilo.dpi,
@@ -176,7 +182,27 @@ def _criar_figura_origin(estilo: EstiloGraficoOrigin):
     return fig, ax
 
 
-def _aplicar_legenda(ax, estilo: EstiloGraficoOrigin, handles=None, labels=None):
+_IDIOMA: ContextVar[str] = ContextVar("idioma_grafico", default="pt")
+
+
+def _t(estilo: EstiloGraficoOrigin, pt: str, en: str) -> str:
+    """Texto padrão no idioma pedido."""
+    return en if estilo.idioma == "en" else pt
+
+
+def _renomear(rotulos: List[str], estilo: EstiloGraficoOrigin) -> List[str]:
+    novos = estilo.rotulos_legenda or []
+    return [
+        (novos[i].strip() if i < len(novos) and novos[i] and novos[i].strip() else r)
+        for i, r in enumerate(rotulos)
+    ]
+
+
+def _aplicar_legenda(ax, estilo: EstiloGraficoOrigin, handles=None, labels=None, renomear: bool = True):
+    if not (handles and labels):
+        handles, labels = ax.get_legend_handles_labels()
+    if renomear:
+        labels = _renomear(list(labels), estilo)
     kwargs = dict(
         frameon=estilo.legend_frame,
         fontsize=estilo.legend_fontsize,
@@ -192,7 +218,9 @@ def _aplicar_legenda(ax, estilo: EstiloGraficoOrigin, handles=None, labels=None)
     else:
         kwargs["loc"] = estilo.legend_loc
 
-    leg = ax.legend(handles, labels, **kwargs) if (handles and labels) else ax.legend(**kwargs)
+    if not handles:
+        return None
+    leg = ax.legend(handles, labels, **kwargs)
     if leg and estilo.legend_frame:
         leg.get_frame().set_linewidth(0.9)
     return leg
@@ -228,8 +256,8 @@ def gerar_grafico_t50(pedido: PedidoGraficoT50):
 
     t_max = max(t, t50) * 1.15
     t_line = np.linspace(0, t_max, 100)
-    ax.plot(t_line, m0 + slope * t_line, "r--", lw=1.5, label=f"Ajuste: m = {slope:.4g}·t + {m0:.4f}")
-    ax.plot([0.0, t], [m0, mf], "ko", ms=7, label="Pontos do teste piloto ($m_0$ e $m_f$)")
+    ax.plot(t_line, m0 + slope * t_line, "r--", lw=1.5, label=f"{_t(pedido.estilo, 'Ajuste', 'Fit')}: m = {slope:.4g}·t + {m0:.4f}")
+    ax.plot([0.0, t], [m0, mf], "ko", ms=7, label=_t(pedido.estilo, "Pontos do teste piloto ($m_0$ e $m_f$)", "Pilot test points ($m_0$ and $m_f$)"))
     ax.axhline(m50, color="#004c99", ls=":", lw=1.2)
     ax.axvline(t50, color="#004c99", ls=":", lw=1.2)
     ax.plot([t50], [m50], "bs", ms=7, label=f"$t_{{50}}$ = {t50:.2f} min ({t50 * 60:.0f} s)")
@@ -241,9 +269,9 @@ def gerar_grafico_t50(pedido: PedidoGraficoT50):
 
     ax.set_xlim(-t_max * 0.04, t_max)
     ax.set_ylim(min(mf, m50) * 0.65, m0 * 1.15)
-    ax.set_xlabel(pedido.estilo.eixo_x or "Tempo de contato (min)")
-    ax.set_ylabel(pedido.estilo.eixo_y or "Massa do mini-plug (g)")
-    ax.set_title(pedido.estilo.titulo or "Determinação do $t_{50}$ e Estágios de Reação", fontweight="bold", pad=10)
+    ax.set_xlabel(pedido.estilo.eixo_x or _t(pedido.estilo, "Tempo de contato (min)", "Contact time (min)"))
+    ax.set_ylabel(pedido.estilo.eixo_y or _t(pedido.estilo, "Massa do mini-plug (g)", "Mini-plug mass (g)"))
+    ax.set_title(pedido.estilo.titulo or _t(pedido.estilo, "Determinação do $t_{50}$ e Estágios de Reação", "$t_{50}$ Determination and Reaction Stages"), fontweight="bold", pad=10)
     _aplicar_legenda(ax, pedido.estilo)
     return _exportar_figura(fig, pedido.estilo, "reatividade_t50")
 
@@ -254,7 +282,8 @@ def gerar_grafico_perda_massa(pedido: PedidoGraficoPerdaMassa):
         raise HTTPException(422, "Envie ao menos uma série de perda de massa.")
 
     fig, ax = _criar_figura_origin(pedido.estilo)
-    for s in pedido.series:
+    nomes = _renomear([s.nome for s in pedido.series], pedido.estilo)
+    for s, nome_serie in zip(pedido.series, nomes):
         if len(s.x_valores) == 0 or len(s.x_valores) != len(s.y_medias_pct):
             raise HTTPException(422, f"Série '{s.nome}' sem pontos válidos.")
         x = np.array(s.x_valores, dtype=float)
@@ -267,19 +296,19 @@ def gerar_grafico_perda_massa(pedido: PedidoGraficoPerdaMassa):
         mask = np.ones_like(x, dtype=bool) if s.incluir_zero_na_reta else (x > 0)
         x_fit, y_fit = x[mask], y[mask]
 
-        rotulo = s.nome
+        rotulo = nome_serie
         if s.forcar_origem and pedido.estilo.mostrar_reta_ajuste and np.sum(x_fit * x_fit) > 0:
             m = float(np.sum(x_fit * y_fit) / np.sum(x_fit * x_fit))
             sq_tot = float(np.sum((y_fit - y_fit.mean()) ** 2))
             r2 = max(0.0, 1 - float(np.sum((y_fit - m * x_fit) ** 2)) / sq_tot) if sq_tot > 0 else 0.0
             x_reta = np.array([0.0, float(x_fit.max())])
             ax.plot(x_reta, m * x_reta, s.estilo_linha, color=s.cor, lw=1.5)
-            rotulo = f"{s.nome} (y = {m:.4g}x, $R^2$ = {r2:.4f})"
+            rotulo = f"{nome_serie} (y = {m:.4g}x, $R^2$ = {r2:.4f})"
         elif pedido.estilo.mostrar_reta_ajuste and len(x_fit) >= 2 and np.std(x_fit) > 0:
             m, n = np.polyfit(x_fit, y_fit, 1)
             r2 = _r2_seguro(x_fit, y_fit)
             ax.plot(x_fit, m * x_fit + n, s.estilo_linha, color=s.cor, lw=1.5)
-            rotulo = f"{s.nome} (y = {m:.4g}x {'+' if n >= 0 else '−'} {abs(n):.4g}, $R^2$ = {r2:.4f})"
+            rotulo = f"{nome_serie} (y = {m:.4g}x {'+' if n >= 0 else '−'} {abs(n):.4g}, $R^2$ = {r2:.4f})"
 
         if pedido.estilo.mostrar_barras_erro:
             ax.errorbar(x, y, yerr=err, fmt=s.marcador, color=s.cor, capsize=3, ms=6, label=rotulo,
@@ -288,13 +317,13 @@ def gerar_grafico_perda_massa(pedido: PedidoGraficoPerdaMassa):
             ax.plot(x, y, s.marcador, color=s.cor, ms=6, label=rotulo,
                     clip_on=not pedido.estilo.eixos_do_zero, zorder=3)
 
-    ax.set_xlabel(pedido.estilo.eixo_x or "Tempo de contato (s)")
-    ax.set_ylabel(pedido.estilo.eixo_y or "Perda de massa (%)")
-    ax.set_title(pedido.estilo.titulo or "Cinética de Dissolução Estática", fontweight="bold", pad=10)
+    ax.set_xlabel(pedido.estilo.eixo_x or _t(pedido.estilo, "Tempo de contato (s)", "Contact time (s)"))
+    ax.set_ylabel(pedido.estilo.eixo_y or _t(pedido.estilo, "Perda de massa (%)", "Mass loss (%)"))
+    ax.set_title(pedido.estilo.titulo or _t(pedido.estilo, "Cinética de Dissolução Estática", "Static Dissolution Kinetics"), fontweight="bold", pad=10)
     if pedido.estilo.eixos_do_zero:
         ax.set_xlim(left=0)
         ax.set_ylim(bottom=0)
-    _aplicar_legenda(ax, pedido.estilo)
+    _aplicar_legenda(ax, pedido.estilo, renomear=False)
     return _exportar_figura(fig, pedido.estilo, "reatividade_perda_massa")
 
 
@@ -307,6 +336,8 @@ def gerar_grafico_aa(pedido: PedidoGraficoAA):
     ax2 = ax.twinx()
     n_pts = len(pedido.ca_medias_mol_l)
     rotulos = pedido.rotulos_x[:n_pts] if len(pedido.rotulos_x) >= n_pts else [f"T{i + 1}" for i in range(n_pts)]
+    if pedido.estilo.idioma == "en":
+        rotulos = [r.replace(",", ".") for r in rotulos]
     x = np.arange(1, n_pts + 1, dtype=float)
 
     ca = np.array(pedido.ca_medias_mol_l, dtype=float)
@@ -372,16 +403,16 @@ def gerar_grafico_aa(pedido: PedidoGraficoAA):
         color="#8c2d04",
         capsize=3,
         ms=6,
-        label="$[\\mathrm{H^+}]$ residual (mol/L)",
+        label=_t(pedido.estilo, "$[\\mathrm{H^+}]$ residual (mol/L)", "Residual $[\\mathrm{H^+}]$ (mol/L)"),
     )
     handles.append(p_h)
 
     ax.set_xticks(x)
     ax.set_xticklabels(rotulos)
-    ax.set_xlabel(pedido.estilo.eixo_x or "Estágio de reação")
-    ax.set_ylabel(pedido.estilo.eixo_y or "Concentração de Cátions (mol/L)", color="#005a32")
-    ax2.set_ylabel(pedido.estilo.eixo_y2 or "$[\\mathrm{H^+}]$ residual (mol/L)", color="#8c2d04")
-    ax.set_title(pedido.estilo.titulo or "Absorção Atômica e Consumo de $\\mathrm{H^+}$", fontweight="bold", pad=10)
+    ax.set_xlabel(pedido.estilo.eixo_x or _t(pedido.estilo, "Estágio de reação", "Reaction stage"))
+    ax.set_ylabel(pedido.estilo.eixo_y or _t(pedido.estilo, "Concentração de Cátions (mol/L)", "Cation concentration (mol/L)"), color="#005a32")
+    ax2.set_ylabel(pedido.estilo.eixo_y2 or _t(pedido.estilo, "$[\\mathrm{H^+}]$ residual (mol/L)", "Residual $[\\mathrm{H^+}]$ (mol/L)"), color="#8c2d04")
+    ax.set_title(pedido.estilo.titulo or _t(pedido.estilo, "Absorção Atômica e Consumo de $\\mathrm{H^+}$", "Atomic Absorption and $\\mathrm{H^+}$ Consumption"), fontweight="bold", pad=10)
 
     _aplicar_legenda(ax, pedido.estilo, handles=handles, labels=[h_i.get_label() for h_i in handles])
     return _exportar_figura(fig, pedido.estilo, "reatividade_absorcao_atomica")
@@ -734,7 +765,8 @@ class PedidoGraficoRdaLevich(BaseModel):
 
 
 def _fmt_virgula(valor: float, casas: int) -> str:
-    return f"{valor:.{casas}f}".replace(".", ",")
+    txt = f"{valor:.{casas}f}"
+    return txt if _IDIOMA.get() == "en" else txt.replace(".", ",")
 
 
 def _fmt_cient_pt(valor: float, casas: int = 2) -> str:
@@ -742,7 +774,8 @@ def _fmt_cient_pt(valor: float, casas: int = 2) -> str:
         return "0"
     exp = int(np.floor(np.log10(abs(valor))))
     mant = valor / (10 ** exp)
-    return f"{mant:.{casas}f}".replace(".", "{,}") + f"\\times 10^{{{exp}}}"
+    m = f"{mant:.{casas}f}"
+    return (m if _IDIOMA.get() == "en" else m.replace(".", "{,}")) + f"\\times 10^{{{exp}}}"
 
 
 def _casas_eixo(valores: np.ndarray) -> int:
@@ -788,7 +821,7 @@ def gerar_grafico_rda_h_tempo(pedido: PedidoGraficoRdaHTempo):
         ax.plot(
             xf, yf, "o",
             markerfacecolor="white", markeredgecolor="#64748b", markeredgewidth=1.35,
-            ms=6.5, label=f"Fora da janela (n = {len(pedido.fora)})", zorder=3,
+            ms=6.5, label=f"{_t(pedido.estilo, 'Fora da janela', 'Outside window')} (n = {len(pedido.fora)})", zorder=3,
         )
 
     if pedido.usados:
@@ -797,7 +830,7 @@ def gerar_grafico_rda_h_tempo(pedido: PedidoGraficoRdaHTempo):
         ax.plot(
             xu, yu, "s",
             color="#0f3d6e", markeredgecolor="#092545", markeredgewidth=0.9,
-            ms=6.5, label=f"Janela linear (n = {len(pedido.usados)})", zorder=4,
+            ms=6.5, label=f"{_t(pedido.estilo, 'Janela linear', 'Linear window')} (n = {len(pedido.usados)})", zorder=4,
         )
 
         inc = pedido.inclinacao
@@ -811,13 +844,13 @@ def gerar_grafico_rda_h_tempo(pedido: PedidoGraficoRdaHTempo):
             r2_val = pedido.r2 if pedido.r2 is not None else _r2_seguro(xu, yu)
             sinal = "−" if inc < 0 else "+"
             rot_reta = (
-                f"Ajuste: y = {_fmt_virgula(inter, 5)} {sinal} ${ _fmt_cient_pt(abs(inc), 2) }$·t"
+                f"{_t(pedido.estilo, 'Ajuste', 'Fit')}: y = {_fmt_virgula(inter, 5)} {sinal} ${ _fmt_cient_pt(abs(inc), 2) }$·t"
                 f" ($R^2$ = {_fmt_virgula(r2_val, 4)})"
             )
             ax.plot(x_lin, inter + inc * x_lin, "-", color="#c0392b", lw=1.85, label=rot_reta, zorder=5)
 
     if pedido.taxa_reacao is not None:
-        ax.plot([], [], " ", label=f"TR = ${_fmt_cient_pt(pedido.taxa_reacao, 2)}$ mol/(cm²·s)")
+        ax.plot([], [], " ", label=f"{_t(pedido.estilo, 'TR', 'RR')} = ${_fmt_cient_pt(pedido.taxa_reacao, 2)}$ mol/(cm²·s)")
 
     x_min, x_max = float(np.min(xs_all)), float(np.max(xs_all))
     x_span = x_max - x_min if x_max > x_min else max(abs(x_max), 1.0)
@@ -831,7 +864,7 @@ def gerar_grafico_rda_h_tempo(pedido: PedidoGraficoRdaHTempo):
     ax.xaxis.set_major_formatter(FuncFormatter(lambda v, _: _fmt_virgula(v, 0 if x_span >= 10 else 1)))
     ax.yaxis.set_major_formatter(FuncFormatter(lambda v, _: _fmt_virgula(v, casas_y)))
 
-    ax.set_xlabel(pedido.estilo.eixo_x or "Tempo, t (s)", fontweight="bold", labelpad=7)
+    ax.set_xlabel(pedido.estilo.eixo_x or _t(pedido.estilo, "Tempo, t (s)", "Time, t (s)"), fontweight="bold", labelpad=7)
     ax.set_ylabel(pedido.estilo.eixo_y or "[H⁺] (mol/L)", fontweight="bold", labelpad=8)
 
     partes_titulo = [p for p in [
@@ -867,7 +900,7 @@ def gerar_grafico_rda_levich(pedido: PedidoGraficoRdaLevich):
         ax.plot(
             xd, yd, "o",
             markerfacecolor="white", markeredgecolor="#64748b", markeredgewidth=1.2,
-            ms=5.8, alpha=0.85, label=f"Discos individuais (n = {len(pedido.discos)})", zorder=2,
+            ms=5.8, alpha=0.85, label=f"{_t(pedido.estilo, 'Discos individuais', 'Individual disks')} (n = {len(pedido.discos)})", zorder=2,
         )
 
     inc = pedido.inclinacao
@@ -881,7 +914,7 @@ def gerar_grafico_rda_levich(pedido: PedidoGraficoRdaLevich):
         r2_val = pedido.r2 if pedido.r2 is not None else _r2_seguro(xm, ym)
         ax.plot(
             x_lin, inter + inc * x_lin, "-", color="#c0392b", lw=1.85,
-            label=f"Ajuste Levich: slope = ${_fmt_cient_pt(inc, 2)}$ ($R^2$ = {_fmt_virgula(r2_val, 4)})",
+            label=f"{_t(pedido.estilo, 'Ajuste Levich', 'Levich fit')}: slope = ${_fmt_cient_pt(inc, 2)}$ ($R^2$ = {_fmt_virgula(r2_val, 4)})",
             zorder=3,
         )
 
@@ -889,10 +922,10 @@ def gerar_grafico_rda_levich(pedido: PedidoGraficoRdaLevich):
         ax.errorbar(
             xm, ym, yerr=em, fmt="s", color="#0f3d6e", ecolor="#0f3d6e",
             elinewidth=1.2, capsize=4, capthick=1.2, ms=6.5,
-            label="Média por rotação ± DP", zorder=4,
+            label=_t(pedido.estilo, "Média por rotação ± DP", "Mean per rotation ± SD"), zorder=4,
         )
     else:
-        ax.plot(xm, ym, "s", color="#0f3d6e", ms=6.5, label="Média por rotação", zorder=4)
+        ax.plot(xm, ym, "s", color="#0f3d6e", ms=6.5, label=_t(pedido.estilo, "Média por rotação", "Mean per rotation"), zorder=4)
 
     if pedido.d_cm2_s is not None:
         sc_txt = f"Sc = {_fmt_virgula(pedido.sc, 1)} · " if pedido.sc is not None else ""
@@ -904,12 +937,12 @@ def gerar_grafico_rda_levich(pedido: PedidoGraficoRdaLevich):
     ax.set_ylim(0.0, y_max * 1.25 if y_max > 0 else 1e-6)
 
     ax.xaxis.set_major_formatter(FuncFormatter(lambda v, _: _fmt_virgula(v, 1)))
-    ax.yaxis.set_major_formatter(FuncFormatter(lambda v, _: "0" if v == 0 else f"{v:.2e}".replace(".", ",")))
+    ax.yaxis.set_major_formatter(FuncFormatter(lambda v, _: "0" if v == 0 else (f"{v:.2e}" if _IDIOMA.get() == "en" else f"{v:.2e}".replace(".", ","))))
 
-    ax.set_xlabel(pedido.estilo.eixo_x or "√ω (rad/s)^0,5", fontweight="bold", labelpad=7)
-    ax.set_ylabel(pedido.estilo.eixo_y or "Taxa de reação, TR (mol/cm²·s)", fontweight="bold", labelpad=8)
+    ax.set_xlabel(pedido.estilo.eixo_x or _t(pedido.estilo, "√ω (rad/s)^0,5", "√ω (rad/s)^0.5"), fontweight="bold", labelpad=7)
+    ax.set_ylabel(pedido.estilo.eixo_y or _t(pedido.estilo, "Taxa de reação, TR (mol/cm²·s)", "Reaction rate, RR (mol/cm²·s)"), fontweight="bold", labelpad=8)
     if pedido.estilo.titulo or pedido.nome_serie:
-        ax.set_title(pedido.estilo.titulo or f" Ajuste de Levich — {pedido.nome_serie}", fontweight="bold", pad=10)
+        ax.set_title(pedido.estilo.titulo or f"{_t(pedido.estilo, 'Ajuste de Levich', 'Levich fit')} — {pedido.nome_serie}", fontweight="bold", pad=10)
 
     _aplicar_legenda(ax, pedido.estilo)
     nome = f"rda_levich_{(pedido.nome_serie or 'serie').replace(' ', '_')}"

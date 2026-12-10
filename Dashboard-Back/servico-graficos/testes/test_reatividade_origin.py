@@ -186,3 +186,22 @@ def test_grafico_rda_levich_origin(cliente_logado, formato, inicio):
 def test_recusa_sem_login(cliente_logado, rota, corpo):
     assert cliente_logado.post(rota, json=corpo).status_code == 401
     assert cliente_logado.post(rota, json=corpo, headers=_headers("tok-invalido")).status_code == 401
+
+
+@pytest.mark.parametrize("idioma,esperado,ausente", [("en", "Contact time", "Tempo de contato"), ("pt", "Tempo de contato", "Contact time")])
+def test_grafico_idioma_e_legenda_editada(cliente_logado, idioma, esperado, ausente):
+    r = cliente_logado.post(
+        "/reatividade/grafico-perda-massa",
+        json={
+            "series": [
+                {"nome": "Serie A", "x_valores": [60, 120, 180], "y_medias_pct": [5, 10, 16], "y_desvios_pct": [1, 1, 1]},
+                {"nome": "Serie B", "x_valores": [60, 120], "y_medias_pct": [3, 7], "y_desvios_pct": [0, 0]},
+            ],
+            "estilo": {"formato": "svg", "dpi": 72, "idioma": idioma, "rotulos_legenda": ["", "Nome trocado"]},
+        },
+        headers=_headers(),
+    )
+    assert r.status_code == 200
+    assert esperado in r.text and ausente not in r.text
+    # a 1ª série mantém o nome; a 2ª foi renomeada (a equação da reta continua no rótulo)
+    assert "Serie A" in r.text and "Nome trocado" in r.text and "Serie B" not in r.text
