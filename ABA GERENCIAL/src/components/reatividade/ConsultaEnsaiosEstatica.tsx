@@ -383,7 +383,7 @@ const DetalheEnsaio: React.FC<{
         )}
       </Card>
 
-      <Card titulo="2. Dissolução nos 4 estágios (Triplicata)" subtitulo="Um mini-plug por réplica: 25 %, 50 %, 75 % e 100 % do t₅₀ × 3 réplicas">
+      <Card titulo="2. Dissolução por estágio (Triplicata)" subtitulo="Um mini-plug por réplica: 25 %, 50 %, 75 % e 100 % do t₅₀ (e 125 % e 150 % quando usados) × 3 réplicas">
         {pontos.length === 0 ? (
           <p className="m-0 text-[13px] text-[var(--color-neutral-600)]">{carregando ? 'Carregando…' : 'Nenhum ponto gravado.'}</p>
         ) : (

@@ -60,6 +60,8 @@ class PedidoGraficoT50(BaseModel):
     m0_g: float
     tempo_min: float
     mf_g: float
+    # estágios da dissolução marcados no gráfico: T1..T4 (25–100% do t50) e, se usados, T5 (125%) e T6 (150%)
+    n_estagios: int = Field(default=4, ge=4, le=6)
     estilo: EstiloGraficoOrigin = Field(default_factory=EstiloGraficoOrigin)
 
 
@@ -254,7 +256,7 @@ def gerar_grafico_t50(pedido: PedidoGraficoT50):
     slope = (mf - m0) / t
     t50 = (m50 - m0) / slope
 
-    t_max = max(t, t50) * 1.15
+    t_max = max(t, t50 * pedido.n_estagios / 4.0) * 1.15
     t_line = np.linspace(0, t_max, 100)
     ax.plot(t_line, m0 + slope * t_line, "r--", lw=1.5, label=f"{_t(pedido.estilo, 'Ajuste', 'Fit')}: m = {slope:.4g}·t + {m0:.4f}")
     ax.plot([0.0, t], [m0, mf], "ko", ms=7, label=_t(pedido.estilo, "Pontos do teste piloto ($m_0$ e $m_f$)", "Pilot test points ($m_0$ and $m_f$)"))
@@ -262,7 +264,7 @@ def gerar_grafico_t50(pedido: PedidoGraficoT50):
     ax.axvline(t50, color="#004c99", ls=":", lw=1.2)
     ax.plot([t50], [m50], "bs", ms=7, label=f"$t_{{50}}$ = {t50:.2f} min ({t50 * 60:.0f} s)")
 
-    for k in [1, 2, 3, 4]:
+    for k in range(1, pedido.n_estagios + 1):
         tk = t50 * k / 4.0
         ax.axvline(tk, color="gray", alpha=0.3, ls="--")
         ax.text(tk, m0 * 1.03, f"T{k} ({k * 25}%)\n{tk * 60:.0f} s", ha="center", va="bottom", fontsize=8)

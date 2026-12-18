@@ -419,7 +419,7 @@ export interface ReatividadeSondagemGravavel {
 
 export interface ReatividadePontoGravavel {
   ensaio_id: string
-  estagio_ordem: 1 | 2 | 3 | 4
+  estagio_ordem: 1 | 2 | 3 | 4 | 5 | 6
   fracao_t50: number
   tempo_contato_s: number
   replica: 1 | 2 | 3

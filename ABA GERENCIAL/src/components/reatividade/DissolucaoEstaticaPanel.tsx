@@ -49,6 +49,8 @@ import {
   calcularRegressaoPelaOrigem,
   calcularResumoEstagios,
   calcularT50,
+  MAX_ESTAGIOS,
+  MIN_ESTAGIOS,
   lerPlanilhaReatividade,
   MASSA_MOLAR_CA_PADRAO,
   MASSA_MOLAR_MG_PADRAO,
@@ -180,7 +182,7 @@ function formInicial(): FormEnsaio {
 
 function gradeVazia(): Record<string, CelulaPontoForm> {
   const m: Record<string, CelulaPontoForm> = {}
-  for (let est = 1; est <= 4; est++) {
+  for (let est = 1; est <= MAX_ESTAGIOS; est++) {
     for (let rep = 1; rep <= 3; rep++) {
       m[`${est}-${rep}`] = {
         codigo_mini_plug: '',
@@ -198,6 +200,9 @@ function gradeVazia(): Record<string, CelulaPontoForm> {
 
 /** Testes piloto do t50: a sondagem abre com 4 e aceita no máximo 6. */
 const MAX_SONDAGENS = 6
+
+/** Tempos padrão (s) de T1..T6 enquanto o t50 não é calculado. */
+const TEMPOS_PADRAO = [60, 120, 180, 240, 300, 360]
 
 function sondagensIniciais(): LinhaSondagemForm[] {
   return [
@@ -248,7 +253,8 @@ export const DissolucaoEstaticaPanel: React.FC = () => {
   // Estado do formulário do ensaio ativo
   const [form, setForm] = useState<FormEnsaio>(formInicial)
   const [sondagens, setSondagens] = useState<LinhaSondagemForm[]>(sondagensIniciais)
-  const [temposEstagioS, setTemposEstagioS] = useState<[number, number, number, number]>([60, 120, 180, 240])
+  const [temposEstagioS, setTemposEstagioS] = useState<number[]>(TEMPOS_PADRAO)
+  const [numEstagios, setNumEstagios] = useState(MIN_ESTAGIOS)
   const [grade, setGrade] = useState<Record<string, CelulaPontoForm>>(gradeVazia)
   const [calibracao, setCalibracao] = useState<LinhaCalibracaoForm[]>([])
   const [mostrarCalibracao, setMostrarCalibracao] = useState(false)
@@ -388,7 +394,7 @@ export const DissolucaoEstaticaPanel: React.FC = () => {
     )
     setGrade((g) => {
       const novo = { ...g }
-      for (let est = 1; est <= 4; est++) {
+      for (let est = 1; est <= numEstagios; est++) {
         for (let rep = 1; rep <= 3; rep++) {
           const k = `${est}-${rep}`
           if (!novo[k].codigo_mini_plug.trim()) {
@@ -418,13 +424,13 @@ export const DissolucaoEstaticaPanel: React.FC = () => {
     const t = nOuNull(sondagemEscolhida.tempo_contato_min)
     const mf = nOuNull(sondagemEscolhida.massa_final_g)
     if (m0 == null || t == null || mf == null || m0 <= 0 || t <= 0 || mf >= m0) return null
-    return calcularT50(m0, t, mf)
+    return calcularT50(m0, t, mf, MAX_ESTAGIOS)
   }, [sondagemEscolhida])
 
   // Converte a grade 4×3 em lista de PontoImportado para cálculos e gravação
   const pontosValidos: PontoImportado[] = useMemo(() => {
     const out: PontoImportado[] = []
-    for (let est = 1; est <= 4; est++) {
+    for (let est = 1; est <= numEstagios; est++) {
       const frac = est * 0.25
       const tempoS = temposEstagioS[est - 1]
       for (let rep = 1; rep <= 3; rep++) {
@@ -434,7 +440,7 @@ export const DissolucaoEstaticaPanel: React.FC = () => {
         const mf = nOuNull(c.massa_final_g)
         if (m0 == null || mf == null || m0 <= 0 || mf >= m0) continue
         out.push({
-          estagio_ordem: est as 1 | 2 | 3 | 4,
+          estagio_ordem: est as 1 | 2 | 3 | 4 | 5 | 6,
           fracao_t50: frac,
           tempo_contato_s: tempoS,
           replica: rep as 1 | 2 | 3,
@@ -449,7 +455,7 @@ export const DissolucaoEstaticaPanel: React.FC = () => {
       }
     }
     return out
-  }, [grade, temposEstagioS])
+  }, [grade, temposEstagioS, numEstagios])
 
   const incluirMg = form.litologia === 'dolomita'
 
@@ -517,7 +523,7 @@ export const DissolucaoEstaticaPanel: React.FC = () => {
       const pts = pontosComparacao
         .filter((p) => p.ensaio_id === cid)
         .map((p) => ({
-          estagio_ordem: p.estagio_ordem as 1 | 2 | 3 | 4,
+          estagio_ordem: p.estagio_ordem as 1 | 2 | 3 | 4 | 5 | 6,
           fracao_t50: Number(p.fracao_t50),
           tempo_contato_s: Number(p.tempo_contato_s),
           replica: p.replica as 1 | 2 | 3,
@@ -640,6 +646,7 @@ export const DissolucaoEstaticaPanel: React.FC = () => {
             m0_g: Number(nOuNull(sondagemEscolhida.massa_inicial_g)),
             tempo_min: Number(nOuNull(sondagemEscolhida.tempo_contato_min)),
             mf_g: Number(nOuNull(sondagemEscolhida.massa_final_g)),
+            n_estagios: numEstagios,
             estilo,
           },
           sinal,
@@ -694,7 +701,7 @@ export const DissolucaoEstaticaPanel: React.FC = () => {
         sinal,
       )
     },
-    [tipoGrafico, sondagemEscolhida, calcT50, seriesPerdaMassa, logLog, configGrafico.partir_do_zero, estagiosComAA, incluirMg, estiloPayload, idiomaGrafico],
+    [tipoGrafico, sondagemEscolhida, calcT50, numEstagios, seriesPerdaMassa, logLog, configGrafico.partir_do_zero, estagiosComAA, incluirMg, estiloPayload, idiomaGrafico],
   )
 
   // Atualiza a prévia PNG automaticamente (com debounce)
@@ -731,7 +738,8 @@ export const DissolucaoEstaticaPanel: React.FC = () => {
     setEnsaioAtualId(null)
     setForm(formInicial())
     setSondagens(sondagensIniciais())
-    setTemposEstagioS([60, 120, 180, 240])
+    setTemposEstagioS(TEMPOS_PADRAO)
+    setNumEstagios(MIN_ESTAGIOS)
     setGrade(gradeVazia())
     setCalibracao([])
     setConfigGrafico(CONFIG_GRAFICO_PADRAO)
@@ -793,7 +801,7 @@ export const DissolucaoEstaticaPanel: React.FC = () => {
       )
 
       const novaGrade = gradeVazia()
-      const novosTempos: [number, number, number, number] = [60, 120, 180, 240]
+      const novosTempos = [...TEMPOS_PADRAO]
       for (const p of comp.pontos) {
         novosTempos[p.estagio_ordem - 1] = Number(p.tempo_contato_s)
         novaGrade[`${p.estagio_ordem}-${p.replica}`] = {
@@ -807,6 +815,7 @@ export const DissolucaoEstaticaPanel: React.FC = () => {
         }
       }
       setTemposEstagioS(novosTempos)
+      setNumEstagios(Math.max(MIN_ESTAGIOS, ...comp.pontos.map((p) => Number(p.estagio_ordem))))
       setGrade(novaGrade)
       setCalibracao(
         comp.calibracao.map((c) => ({
@@ -867,17 +876,12 @@ export const DissolucaoEstaticaPanel: React.FC = () => {
       const t = nOuNull(alvo.tempo_contato_min)
       const mf = nOuNull(alvo.massa_final_g)
       if (m0 && t && mf != null && mf < m0) {
-        const c = calcularT50(m0, t, mf)
-        if (c.estagios.length === 4) {
-          setTemposEstagioS([
-            c.estagios[0].tempo_contato_s,
-            c.estagios[1].tempo_contato_s,
-            c.estagios[2].tempo_contato_s,
-            c.estagios[3].tempo_contato_s,
-          ])
+        const c = calcularT50(m0, t, mf, MAX_ESTAGIOS)
+        if (c.estagios.length > 0) {
+          setTemposEstagioS(c.estagios.map((e) => e.tempo_contato_s))
           setMsg({
             tipo: 'info',
-            texto: `Estágios T1..T4 atualizados com base em t50 = ${c.t50Min.toFixed(2)} min (${c.t50Seg} s): ${c.estagios.map((e) => `T${e.estagio_ordem}=${e.rotulo_tempo}`).join(' · ')}.`,
+            texto: `Estágios T1..T${numEstagios} atualizados com base em t50 = ${c.t50Min.toFixed(2)} min (${c.t50Seg} s): ${c.estagios.slice(0, numEstagios).map((e) => `T${e.estagio_ordem}=${e.rotulo_tempo}`).join(' · ')}.`,
           })
         }
       }
@@ -977,21 +981,16 @@ export const DissolucaoEstaticaPanel: React.FC = () => {
       )
       const esc = sonds.find((s) => s.escolhido) ?? sonds[0]
       if (esc) {
-        const c = calcularT50(esc.massa_inicial_g, esc.tempo_contato_min, esc.massa_final_g)
-        if (c.estagios.length === 4) {
-          setTemposEstagioS([
-            c.estagios[0].tempo_contato_s,
-            c.estagios[1].tempo_contato_s,
-            c.estagios[2].tempo_contato_s,
-            c.estagios[3].tempo_contato_s,
-          ])
+        const c = calcularT50(esc.massa_inicial_g, esc.tempo_contato_min, esc.massa_final_g, MAX_ESTAGIOS)
+        if (c.estagios.length > 0) {
+          setTemposEstagioS(c.estagios.map((e) => e.tempo_contato_s))
         }
       }
     }
 
     if (pts.length > 0) {
       const novaGrade = gradeVazia()
-      const tempos: [number, number, number, number] = [...temposEstagioS]
+      const tempos = [...temposEstagioS]
       for (const p of pts) {
         tempos[p.estagio_ordem - 1] = p.tempo_contato_s
         novaGrade[`${p.estagio_ordem}-${p.replica}`] = {
@@ -1005,6 +1004,7 @@ export const DissolucaoEstaticaPanel: React.FC = () => {
         }
       }
       setTemposEstagioS(tempos)
+      setNumEstagios(Math.max(MIN_ESTAGIOS, ...pts.map((p) => p.estagio_ordem)))
       setGrade(novaGrade)
     }
 
@@ -1425,7 +1425,7 @@ export const DissolucaoEstaticaPanel: React.FC = () => {
           <div className="flex flex-wrap gap-2 border-b border-[var(--color-neutral-300)] pb-2">
             {[
               { id: 'sondagem' as SubAba, label: '1. Sondagem t50 (Mini-Plug)', icon: Gauge },
-              { id: 'dissolucao' as SubAba, label: '2. Dissolução 4 Estágios (Triplicata)', icon: FlaskConical },
+              { id: 'dissolucao' as SubAba, label: '2. Dissolução 4 a 6 Estágios (Triplicata)', icon: FlaskConical },
               { id: 'aa' as SubAba, label: '3. Absorção Atômica (Ca²⁺, Mg²⁺, H⁺)', icon: Atom },
             ].map(({ id, label, icon: Icon }) => {
               const ativo = subAba === id
@@ -1458,7 +1458,7 @@ export const DissolucaoEstaticaPanel: React.FC = () => {
                     Testes Piloto para Determinação de t₅₀
                   </h2>
                   <p className="m-0 text-xs text-[var(--color-neutral-600)]">
-                    Aumente o tempo de contato de 2 em 2 min em mini-plugues distintos (de 4 até 6 testes) e selecione o teste que define os 4 estágios (25%, 50%, 75% e 100% do t₅₀).
+                    Aumente o tempo de contato de 2 em 2 min em mini-plugues distintos (de 4 até 6 testes) e selecione o teste que define os estágios (25%, 50%, 75% e 100% do t₅₀ e, se usados, 125% e 150%).
                   </p>
                 </div>
                 <button
@@ -1502,7 +1502,7 @@ export const DissolucaoEstaticaPanel: React.FC = () => {
                               name="sondagem_t50"
                               checked={s.escolhido}
                               onChange={() => escolherSondagem(s.key)}
-                              title="Usar este t50 para preencher T1..T4"
+                              title="Usar este t50 para preencher os tempos dos estágios"
                               className="accent-[var(--color-orange)] cursor-pointer"
                             />
                           </td>
@@ -1596,7 +1596,7 @@ export const DissolucaoEstaticaPanel: React.FC = () => {
                       Estágios calculados para a Dissolução em Triplicata
                     </div>
                     <div className="mt-2 flex flex-wrap gap-2">
-                      {calcT50.estagios.map((e) => (
+                      {calcT50.estagios.slice(0, numEstagios).map((e) => (
                         <span key={e.estagio_ordem} className="tag tag-blue">
                           T{e.estagio_ordem} ({e.fracao_t50 * 100}%): {e.tempo_contato_s} s ({e.rotulo_tempo})
                         </span>
@@ -1606,17 +1606,12 @@ export const DissolucaoEstaticaPanel: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => {
-                      setTemposEstagioS([
-                        calcT50.estagios[0].tempo_contato_s,
-                        calcT50.estagios[1].tempo_contato_s,
-                        calcT50.estagios[2].tempo_contato_s,
-                        calcT50.estagios[3].tempo_contato_s,
-                      ])
+                      setTemposEstagioS(calcT50.estagios.map((e) => e.tempo_contato_s))
                       setSubAba('dissolucao')
                     }}
                     className="btn btn-primary !py-1.5 !px-3.5 text-xs"
                   >
-                    Copiar T1..T4 e avançar
+                    Copiar T1..T{numEstagios} e avançar
                   </button>
                 </div>
               )}
@@ -1764,7 +1759,7 @@ export const DissolucaoEstaticaPanel: React.FC = () => {
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h2 className="m-0 text-base font-bold text-[var(--color-blue-800)]">
-                      Grade de Dissolução — 4 Estágios × Triplicata
+                      Grade de Dissolução — {numEstagios} Estágios × Triplicata
                     </h2>
                     <p className="m-0 text-xs text-[var(--color-neutral-600)]">
                       Pese cada mini-plug antes (m₀) e depois (m_f). Enter desce para a próxima célula; dá para colar
@@ -1800,6 +1795,8 @@ export const DissolucaoEstaticaPanel: React.FC = () => {
                   tempos={temposEstagioS}
                   setTempos={setTemposEstagioS}
                   resumo={resumoEstagios}
+                  numEstagios={numEstagios}
+                  setNumEstagios={setNumEstagios}
                   modo={form.modo_calculo_pct}
                   rochaCodigo={rocha?.codigo ?? null}
                   existentes={existentes}
@@ -2081,7 +2078,7 @@ export const DissolucaoEstaticaPanel: React.FC = () => {
               <div className="cartao p-5 space-y-4">
                 <div>
                   <h2 className="m-0 text-base font-bold text-[var(--color-blue-800)]">
-                    Leituras de Absorção Atômica por Estágio (T1..T4)
+                    Leituras de Absorção Atômica por Estágio (T1..T{numEstagios})
                   </h2>
                   <p className="m-0 text-xs text-[var(--color-neutral-600)]">
                     Informe Fator de Diluição (FD) e Absorbância (ABS). [H⁺] residual = [H⁺]₀ − 2·([Ca²⁺]{incluirMg ? ' + [Mg²⁺]' : ''}).
@@ -2105,7 +2102,7 @@ export const DissolucaoEstaticaPanel: React.FC = () => {
                       </tr>
                     </thead>
                     <tbody>
-                      {([1, 2, 3, 4] as const).flatMap((est) =>
+                      {Array.from({ length: numEstagios }, (_, i) => i + 1).flatMap((est) =>
                         ([1, 2, 3] as const).map((rep) => {
                           const k = `${est}-${rep}`
                           const cel = grade[k]

@@ -316,7 +316,7 @@ async function postarServicoReatividade(caminho: string, corpo: unknown, sinal?:
 }
 
 export function gerarGraficoT50Blob(
-  corpo: { m0_g: number; tempo_min: number; mf_g: number; estilo: EstiloOriginPayload },
+  corpo: { m0_g: number; tempo_min: number; mf_g: number; n_estagios?: number; estilo: EstiloOriginPayload },
   sinal?: AbortSignal,
 ): Promise<Blob> {
   return postarServicoReatividade('/reatividade/grafico-t50', corpo, sinal)

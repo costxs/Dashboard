@@ -12,7 +12,7 @@ export interface SondagemImportada {
 }
 
 export interface PontoImportado {
-  estagio_ordem: 1 | 2 | 3 | 4
+  estagio_ordem: 1 | 2 | 3 | 4 | 5 | 6
   fracao_t50: number
   tempo_contato_s: number
   replica: 1 | 2 | 3
@@ -56,7 +56,7 @@ export interface ResultadoImportacaoReatividade {
 }
 
 export interface EstagioT50 {
-  estagio_ordem: 1 | 2 | 3 | 4
+  estagio_ordem: 1 | 2 | 3 | 4 | 5 | 6
   fracao_t50: number
   tempo_contato_s: number
   rotulo_tempo: string
@@ -82,7 +82,11 @@ export function formatarTempoMinSeg(segundos: number): string {
   return mins > 0 ? `${mins} min ${String(segs).padStart(2, '0')} s` : `${segs} s`
 }
 
-export function calcularT50(m0: number, tMin: number, mf: number): CalculoT50 {
+/** A dissolução usa de 4 a 6 estágios: T1..T4 (25–100% do t50) e, se preciso, T5 (125%) e T6 (150%). */
+export const MIN_ESTAGIOS = 4
+export const MAX_ESTAGIOS = 6
+
+export function calcularT50(m0: number, tMin: number, mf: number, nEstagios: number = MIN_ESTAGIOS): CalculoT50 {
   if (!(m0 > 0) || !(tMin > 0) || !(mf < m0)) {
     return { m50: 0, taxaGMin: 0, t50Min: 0, t50Seg: 0, estagios: [] }
   }
@@ -91,10 +95,12 @@ export function calcularT50(m0: number, tMin: number, mf: number): CalculoT50 {
   // valor exato: a inclinação não é arredondada como no rótulo da tendência do Excel
   const t50Min = (m0 * tMin) / (2 * (m0 - mf))
   const t50Seg = Math.round(t50Min * 60)
-  const estagios: EstagioT50[] = ([0.25, 0.5, 0.75, 1.0] as const).map((frac, idx) => {
+  const n = Math.min(MAX_ESTAGIOS, Math.max(MIN_ESTAGIOS, Math.round(nEstagios)))
+  const estagios: EstagioT50[] = Array.from({ length: n }, (_, idx) => {
+    const frac = (idx + 1) * 0.25
     const tempoS = Math.round(t50Min * frac * 60)
     return {
-      estagio_ordem: (idx + 1) as 1 | 2 | 3 | 4,
+      estagio_ordem: (idx + 1) as 1 | 2 | 3 | 4 | 5 | 6,
       fracao_t50: frac,
       tempo_contato_s: tempoS,
       rotulo_tempo: formatarTempoMinSeg(tempoS),
@@ -178,7 +184,7 @@ export interface ParametrosAA {
 }
 
 export interface ResumoEstagio {
-  estagio_ordem: 1 | 2 | 3 | 4
+  estagio_ordem: 1 | 2 | 3 | 4 | 5 | 6
   rotulo: string
   fracao_t50: number
   tempo_contato_s: number
@@ -214,7 +220,7 @@ export function calcularResumoEstagios(
   const mmCa = paramsAA.massaMolarCa || MASSA_MOLAR_CA_PADRAO
   const mmMg = paramsAA.massaMolarMg || MASSA_MOLAR_MG_PADRAO
 
-  return ([1, 2, 3, 4] as const).map((ordem) => {
+  return ([1, 2, 3, 4, 5, 6] as const).filter((o) => o <= 4 || pontos.some((p) => Number(p.estagio_ordem) === o)).map((ordem) => {
     const grupo = pontos.filter((p) => p.estagio_ordem === ordem)
     const fracao = grupo[0]?.fracao_t50 ?? ordem * 0.25
     const tempoS = grupo.length > 0 ? Math.round(media(grupo.map((p) => p.tempo_contato_s))) : 0
@@ -278,7 +284,7 @@ export function calcularLogLog(
   pontos: Pick<PontoImportado, 'estagio_ordem' | 'fracao_t50' | 'tempo_contato_s' | 'massa_inicial_g' | 'massa_final_g'>[],
 ): PontoLogLog[] {
   const saida: PontoLogLog[] = []
-  for (const ordem of [1, 2, 3, 4]) {
+  for (const ordem of [1, 2, 3, 4, 5, 6]) {
     const g = pontos.filter((p) => p.estagio_ordem === ordem && p.tempo_contato_s > 0 && p.massa_inicial_g > 0 && p.massa_final_g > 0)
     if (g.length === 0) continue
     const tempo = media(g.map((p) => p.tempo_contato_s))
@@ -428,7 +434,7 @@ export function lerPlanilhaReatividade(buffer: ArrayBuffer): ResultadoImportacao
       avisos.push('Nenhuma sondagem marcada como "SIM"; a primeira sondagem válida foi selecionada para o t50.')
     }
     const estagiosCalc = escolhida
-      ? calcularT50(escolhida.massa_inicial_g, escolhida.tempo_contato_min, escolhida.massa_final_g).estagios
+      ? calcularT50(escolhida.massa_inicial_g, escolhida.tempo_contato_min, escolhida.massa_final_g, MAX_ESTAGIOS).estagios
       : null
 
     // Bloco C: 4 Estágios × 3 Réplicas (a partir da linha 18 -> índice 17, colunas B..K -> índices 1..10)
@@ -447,8 +453,8 @@ export function lerPlanilhaReatividade(buffer: ArrayBuffer): ResultadoImportacao
       const mf = paraNum(row[6])
       if (m0 == null || mf == null) continue
 
-      const estNum = Number(String(row[1]).replace(/\D/g, '')) as 1 | 2 | 3 | 4
-      if (![1, 2, 3, 4].includes(estNum)) continue
+      const estNum = Number(String(row[1]).replace(/\D/g, '')) as 1 | 2 | 3 | 4 | 5 | 6
+      if (!(estNum >= 1 && estNum <= MAX_ESTAGIOS)) continue
 
       const frac = paraNum(row[2]) ?? estNum * 0.25
       const repKey = String(row[3] ?? 'original').toLowerCase().trim()
@@ -530,7 +536,7 @@ export function lerPlanilhaReatividade(buffer: ArrayBuffer): ResultadoImportacao
 
   const escolhida = sondagens.find((s) => s.escolhido) ?? sondagens[0]
   const t50Calc = escolhida
-    ? calcularT50(escolhida.massa_inicial_g, escolhida.tempo_contato_min, escolhida.massa_final_g)
+    ? calcularT50(escolhida.massa_inicial_g, escolhida.tempo_contato_min, escolhida.massa_final_g, MAX_ESTAGIOS)
     : null
 
   // Mapa auxiliar de AA da aba "Ca e H+"
@@ -539,9 +545,9 @@ export function lerPlanilhaReatividade(buffer: ArrayBuffer): ResultadoImportacao
     const linhasAA = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[nomeAbaAA], { header: 1 })
     for (const row of linhasAA) {
       if (!row || !row[0]) continue
-      const mEst = String(row[0]).match(/t\s*([1-4])/i)
+      const mEst = String(row[0]).match(/t\s*([1-6])/i)
       if (!mEst) continue
-      const est = Number(mEst[1]) as 1 | 2 | 3 | 4
+      const est = Number(mEst[1]) as 1 | 2 | 3 | 4 | 5 | 6
       const repStr = String(row[1] ?? '').toLowerCase()
       const rep: 1 | 2 | 3 = repStr.includes('tri') || repStr === '3' ? 3 : repStr.includes('dup') || repStr === '2' ? 2 : 1
       const fdCa = paraNum(row[2]) ?? 2250
@@ -559,9 +565,9 @@ export function lerPlanilhaReatividade(buffer: ArrayBuffer): ResultadoImportacao
     for (let r = 0; r < linhasP.length; r++) {
       const row = linhasP[r]
       if (!row || !row[0]) continue
-      const mEst = String(row[0]).trim().match(/^t\s*([1-4])\b/i)
+      const mEst = String(row[0]).trim().match(/^t\s*([1-6])\b/i)
       if (!mEst) continue
-      const estNum = Number(mEst[1]) as 1 | 2 | 3 | 4
+      const estNum = Number(mEst[1]) as 1 | 2 | 3 | 4 | 5 | 6
       const tempoPlanilhaS = textoMinSegParaSegundos(row[1])
       const tempoExatoS = t50Calc?.estagios[estNum - 1]?.tempo_contato_s ?? tempoPlanilhaS ?? estNum * 45
 

@@ -9,7 +9,7 @@ import type {
 } from "../tipos/banco";
 
 export interface ResumoEstagioDashboard {
-  estagio_ordem: 1 | 2 | 3 | 4;
+  estagio_ordem: 1 | 2 | 3 | 4 | 5 | 6;
   rotulo: string;
   tempo_contato_s: number;
   n_replicas: number;
@@ -37,7 +37,7 @@ export interface PontoLogLog {
 /** Por estágio: médias de tempo, massa inicial e final das réplicas e o log10 de cada média. */
 export function calcularLogLog(pontos: ReatividadePonto[]): PontoLogLog[] {
   const saida: PontoLogLog[] = [];
-  for (const ordem of [1, 2, 3, 4]) {
+  for (const ordem of [1, 2, 3, 4, 5, 6]) {
     const g = pontos.filter(
       (p) => p.estagio_ordem === ordem && Number(p.tempo_contato_s) > 0 && Number(p.massa_inicial_g) > 0 && Number(p.massa_final_g) > 0,
     );
@@ -83,7 +83,7 @@ export function resumirEstagiosEnsaio(e: ReatividadeEnsaio, pontos: ReatividadeP
   const iMg = e.cal_mg_intercept != null ? Number(e.cal_mg_intercept) : 0;
   const incluirMg = e.litologia === "dolomita";
 
-  return ([1, 2, 3, 4] as const).map((ordem) => {
+  return ([1, 2, 3, 4, 5, 6] as const).filter((o) => o <= 4 || pontos.some((p) => Number(p.estagio_ordem) === o)).map((ordem) => {
     const grupo = pontos.filter((p) => Number(p.estagio_ordem) === ordem);
     const fracao = Number(grupo[0]?.fracao_t50 ?? ordem * 0.25);
     const tempoS = grupo.length ? Math.round(media(grupo.map((p) => Number(p.tempo_contato_s)))) : 0;

@@ -1,8 +1,8 @@
 // Entrada das massas da Dissolução Estática (4 estágios × triplicata), no formato do caderno
 // do laboratório: um bloco por estágio, uma linha por réplica, com Δm e perda ao vivo.
 import React, { useRef } from 'react'
-import { AlertTriangle, CheckCircle2, PlusCircle, Wand2 } from 'lucide-react'
-import { formatarTempoMinSeg, type ResumoEstagio } from '../../importador/planilhaReatividade'
+import { AlertTriangle, CheckCircle2, MinusCircle, PlusCircle, Wand2 } from 'lucide-react'
+import { MAX_ESTAGIOS, MIN_ESTAGIOS, formatarTempoMinSeg, type ResumoEstagio } from '../../importador/planilhaReatividade'
 import type { AmostraEncontrada } from '../../servicos/reatividade'
 import type { ModoCalculoPct } from '../../tipos/banco'
 import type { CelulaPontoForm } from './DissolucaoEstaticaPanel'
@@ -38,7 +38,7 @@ const NOMES = ['Original', 'Duplicata', 'Triplicata'] as const
 const CAMPOS = ['massa_inicial_g', 'massa_final_g'] as const
 type Campo = (typeof CAMPOS)[number]
 
-type Tempos = [number, number, number, number]
+type Tempos = number[]
 
 interface Props {
   grade: Record<string, CelulaPontoForm>
@@ -46,6 +46,9 @@ interface Props {
   tempos: Tempos
   setTempos: React.Dispatch<React.SetStateAction<Tempos>>
   resumo: ResumoEstagio[]
+  /** quantos estágios estão em uso (4 a 6) */
+  numEstagios: number
+  setNumEstagios: (n: number) => void
   modo: ModoCalculoPct
   /** código da rocha do ensaio (base das sugestões de código dos mini-plugs) */
   rochaCodigo: string | null
@@ -65,8 +68,6 @@ function fmt(v: number | null | undefined, casas: number): string {
   return v.toLocaleString('pt-BR', { minimumFractionDigits: casas, maximumFractionDigits: casas })
 }
 
-/** Ordem de digitação: T1 Original, T1 Duplicata, T1 Triplicata, T2 Original… */
-const ORDEM = ([1, 2, 3, 4] as const).flatMap((est) => ([1, 2, 3] as const).map((rep) => `${est}-${rep}`))
 
 export const GradeDissolucao: React.FC<Props> = ({
   grade,
@@ -74,12 +75,30 @@ export const GradeDissolucao: React.FC<Props> = ({
   tempos,
   setTempos,
   resumo,
+  numEstagios,
+  setNumEstagios,
   modo,
   rochaCodigo,
   existentes,
   aoPreencherCodigos,
 }) => {
   const caixa = useRef<HTMLDivElement | null>(null)
+  const estagios = Array.from({ length: numEstagios }, (_, i) => i + 1)
+  /** Ordem de digitação: T1 Original, T1 Duplicata, T1 Triplicata, T2 Original… */
+  const ORDEM = estagios.flatMap((est) => ([1, 2, 3] as const).map((rep) => `${est}-${rep}`))
+
+  const removerUltimo = () => {
+    const est = numEstagios
+    setGrade((g) => {
+      const novo = { ...g }
+      for (const rep of [1, 2, 3]) {
+        const k = `${est}-${rep}`
+        if (novo[k]) novo[k] = { ...novo[k], massa_inicial_g: '', massa_final_g: '', abs_ca: '', abs_mg: '' }
+      }
+      return novo
+    })
+    setNumEstagios(est - 1)
+  }
 
   const focar = (idx: number, col: number) => {
     const el = caixa.current?.querySelector<HTMLInputElement>(`[data-celula="${idx}-${col}"]`)
@@ -134,9 +153,9 @@ export const GradeDissolucao: React.FC<Props> = ({
           <Wand2 size={13} /> Preencher códigos vazios
         </button>
       </div>
-      {([1, 2, 3, 4] as const).map((est) => {
-        const res = resumo[est - 1]
-        const perda = modo === 'razao_medias' ? res.perda_razao_medias_pct : res.perda_media_replicas_pct
+      {estagios.map((est) => {
+        const res = resumo.find((r) => r.estagio_ordem === est)
+        const perda = !res ? null : modo === 'razao_medias' ? res.perda_razao_medias_pct : res.perda_media_replicas_pct
         return (
           <div key={est} className="rounded-xl border border-[var(--color-neutral-300)] overflow-hidden">
             {/* Cabeçalho do estágio: tempo de contato e resultado */}
@@ -150,11 +169,12 @@ export const GradeDissolucao: React.FC<Props> = ({
                   <input
                     type="text"
                     inputMode="numeric"
-                    value={tempos[est - 1]}
+                    value={tempos[est - 1] ?? 0}
                     onChange={(e) => {
                       const v = Math.max(0, Math.round(num(e.target.value) ?? 0))
                       setTempos((prev) => {
                         const next: Tempos = [...prev]
+                        while (next.length < est) next.push(0)
                         next[est - 1] = v
                         return next
                       })
@@ -162,11 +182,11 @@ export const GradeDissolucao: React.FC<Props> = ({
                     className="input !py-1 !px-2 !w-20 text-sm tabular-nums text-right"
                   />
                   s
-                  <span className="text-[var(--color-neutral-500)]">({formatarTempoMinSeg(tempos[est - 1])})</span>
+                  <span className="text-[var(--color-neutral-500)]">({formatarTempoMinSeg(tempos[est - 1] ?? 0)})</span>
                 </label>
               </div>
               <div className="text-sm tabular-nums">
-                {res.n_replicas > 0 ? (
+                {res && res.n_replicas > 0 ? (
                   <>
                     <span className="text-[var(--color-neutral-600)] text-xs mr-1.5">Perda</span>
                     <strong className="text-[var(--color-blue-900)]">{fmt(perda, 2)}%</strong>
@@ -258,6 +278,26 @@ export const GradeDissolucao: React.FC<Props> = ({
           </div>
         )
       })}
+      <div className="flex flex-wrap items-center gap-2">
+        {numEstagios < MAX_ESTAGIOS && (
+          <button type="button" onClick={() => setNumEstagios(numEstagios + 1)} className="btn btn-secondary btn-sm">
+            <PlusCircle size={13} /> Adicionar estágio T{numEstagios + 1} ({(numEstagios + 1) * 25}% do t₅₀)
+          </button>
+        )}
+        {numEstagios > MIN_ESTAGIOS && (
+          <button
+            type="button"
+            onClick={removerUltimo}
+            className="btn btn-secondary btn-sm"
+            title={`Remove T${numEstagios} e apaga as massas digitadas nele`}
+          >
+            <MinusCircle size={13} /> Remover T{numEstagios}
+          </button>
+        )}
+        <span className="text-xs text-[var(--color-neutral-500)]">
+          {numEstagios} de até {MAX_ESTAGIOS} estágios
+        </span>
+      </div>
     </div>
   )
 }
