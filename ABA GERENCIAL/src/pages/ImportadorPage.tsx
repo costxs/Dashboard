@@ -1,7 +1,8 @@
 import React, { useState } from 'react'
-import { BookOpen, Database, Droplets } from 'lucide-react'
+import { BookOpen, Database, Droplets, Microscope } from 'lucide-react'
 import { CabecalhoPagina } from '../components/UI'
 import { ImportadorAmostras } from './importador/ImportadorAmostras'
+import { ImportadorDrxMev } from './importador/ImportadorDrxMev'
 import { ImportadorPvbt } from './importador/ImportadorPvbt'
 import { ImportadorReatividade } from './importador/ImportadorReatividade'
 import { ROTULO_TIPO, type TipoImportacao } from './importador/comum'
@@ -28,6 +29,12 @@ const TIPOS: { tipo: TipoImportacao; icone: React.ReactNode; descricao: string; 
     descricao: 'Banco de dados de PVbt: ensaios de coreflooding do LC PETRO, da literatura e da Petrobras (restritos à empresa).',
     subtitulo: 'Planilha "Banco de dados de PVbt — LCPETRO/UFPA" (.xlsx). O app lê as abas, confere com o banco e mostra uma prévia. Nada é gravado até você confirmar.',
   },
+  {
+    tipo: 'drxmev',
+    icone: <Microscope size={18} />,
+    descricao: 'Muitos arquivos de DRX (X\'Pert/HighScore) e relatórios de MEV/EDS de uma vez, casados com as amostras pelo código no nome do arquivo.',
+    subtitulo: 'Arquivos de DRX e MEV de várias amostras. O app agrupa pelo código no nome, procura as amostras e mostra o que reconheceu. Nada é gravado até você confirmar.',
+  },
 ]
 
 export const ImportadorPage: React.FC = () => {
@@ -47,7 +54,7 @@ export const ImportadorPage: React.FC = () => {
     <div className="space-y-6 animate-fade-in">
       <CabecalhoPagina titulo="Importar planilha" subtitulo={atual.subtitulo} />
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4" role="radiogroup" aria-label="Tipo de planilha">
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4" role="radiogroup" aria-label="Tipo de planilha">
         {TIPOS.map((t) => {
           const ativo = t.tipo === tipo
           return (
@@ -68,6 +75,7 @@ export const ImportadorPage: React.FC = () => {
 
       {tipo === 'reatividade' ? <ImportadorReatividade {...props} />
         : tipo === 'amostras' ? <ImportadorAmostras {...props} />
+        : tipo === 'drxmev' ? <ImportadorDrxMev {...props} />
         : <ImportadorPvbt {...props} />}
     </div>
   )

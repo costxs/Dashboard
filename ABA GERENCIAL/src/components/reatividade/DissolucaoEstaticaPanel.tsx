@@ -196,11 +196,15 @@ function gradeVazia(): Record<string, CelulaPontoForm> {
   return m
 }
 
+/** Testes piloto do t50: a sondagem abre com 4 e aceita no máximo 6. */
+const MAX_SONDAGENS = 6
+
 function sondagensIniciais(): LinhaSondagemForm[] {
   return [
     { key: 's1', ordem: 1, codigo_mini_plug: '', massa_inicial_g: '', tempo_contato_min: '2', massa_final_g: '', escolhido: false },
     { key: 's2', ordem: 2, codigo_mini_plug: '', massa_inicial_g: '', tempo_contato_min: '4', massa_final_g: '', escolhido: true },
     { key: 's3', ordem: 3, codigo_mini_plug: '', massa_inicial_g: '', tempo_contato_min: '6', massa_final_g: '', escolhido: false },
+    { key: 's4', ordem: 4, codigo_mini_plug: '', massa_inicial_g: '', tempo_contato_min: '8', massa_final_g: '', escolhido: false },
   ]
 }
 
@@ -836,6 +840,7 @@ export const DissolucaoEstaticaPanel: React.FC = () => {
 
   const adicionarSondagem = () => {
     setSondagens((prev) => {
+      if (prev.length >= MAX_SONDAGENS) return prev
       const ultima = prev[prev.length - 1]
       const ultimoTempo = ultima ? nOuNull(ultima.tempo_contato_min) ?? prev.length * 2 : 0
       const ordem = prev.length + 1
@@ -1453,11 +1458,17 @@ export const DissolucaoEstaticaPanel: React.FC = () => {
                     Testes Piloto para Determinação de t₅₀
                   </h2>
                   <p className="m-0 text-xs text-[var(--color-neutral-600)]">
-                    Aumente o tempo de contato de 2 em 2 min em mini-plugues distintos e selecione o teste que define os 4 estágios (25%, 50%, 75% e 100% do t₅₀).
+                    Aumente o tempo de contato de 2 em 2 min em mini-plugues distintos (de 4 até 6 testes) e selecione o teste que define os 4 estágios (25%, 50%, 75% e 100% do t₅₀).
                   </p>
                 </div>
-                <button type="button" onClick={adicionarSondagem} className="btn btn-secondary !py-1.5 !px-3 text-xs">
-                  <Plus size={14} /> Adicionar teste
+                <button
+                  type="button"
+                  onClick={adicionarSondagem}
+                  disabled={sondagens.length >= MAX_SONDAGENS}
+                  title={sondagens.length >= MAX_SONDAGENS ? `Máximo de ${MAX_SONDAGENS} testes piloto` : undefined}
+                  className="btn btn-secondary !py-1.5 !px-3 text-xs disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  <Plus size={14} /> Adicionar teste ({sondagens.length}/{MAX_SONDAGENS})
                 </button>
               </div>
 

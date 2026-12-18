@@ -38,12 +38,14 @@ type Filtros = {
   tipo: string; prefixo: string; fluido: string;
   litologia: string; origem: string; status: string; bacia: string; campo: string; poco: string;
   kMin: string; kMax: string;
+  dolomitaMin: string; calcitaMin: string;
   diametroMin: string; diametroMax: string; comprimentoMin: string; comprimentoMax: string;
 };
 const filtrosIniciais: Filtros = {
   escopo: "Todas do laboratório",
   tipo: TODOS, prefixo: TODOS, fluido: TODOS,
   litologia: TODOS, origem: TODOS, status: TODOS, bacia: TODOS, campo: TODOS, poco: TODOS, kMin: "", kMax: "",
+  dolomitaMin: "", calcitaMin: "",
   diametroMin: "", diametroMax: "", comprimentoMin: "", comprimentoMax: "",
 };
 
@@ -95,13 +97,17 @@ export function SamplesListPage() {
   const dica = (v?: number) => (v == null ? "" : v.toLocaleString("pt-BR", { maximumFractionDigits: 2 }));
   const semTodos = (v: string) => (v === TODOS ? "" : v);
   const [kMin, kMax] = [num(f.kMin), num(f.kMax)];
+  const [doloMin, calcMin] = [num(f.dolomitaMin), num(f.calcitaMin)];
   const lista = filtrarAmostras(todas, { tipo: semTodos(f.tipo), prefixo: semTodos(f.prefixo), fluido: semTodos(f.fluido), litologia: "", status: "",
     diametroMin: f.diametroMin, diametroMax: f.diametroMax, comprimentoMin: f.comprimentoMin, comprimentoMax: f.comprimentoMax })
     .filter((a) => {
       if ((kMin == null || Number.isNaN(kMin)) && (kMax == null || Number.isNaN(kMax))) return true;
       const k = melhorK(a);
       return k != null && !(kMin != null && k.max < kMin) && !(kMax != null && k.min > kMax);
-    });
+    })
+    // mineralogia do DRX "antes" mais recente (migração 032)
+    .filter((a) => doloMin == null || Number.isNaN(doloMin) || (a.drx_dolomita_pct != null && Number(a.drx_dolomita_pct) >= doloMin))
+    .filter((a) => calcMin == null || Number.isNaN(calcMin) || (a.drx_calcita_pct != null && Number(a.drx_calcita_pct) >= calcMin));
   if (ordemK) {
     const valor = (a: AmostraResumo) => melhorK(a)?.min;
     lista.sort((a, b) => {
@@ -116,7 +122,7 @@ export function SamplesListPage() {
   const pontosGrafico = lista.filter((s) => s.porosidade_pct != null && s.k_liquido_md != null && Number(s.k_liquido_md) > 0)
     .map((s) => ({ x: Number(s.porosidade_pct), y: Number(s.k_liquido_md), rotulo: s.codigo, detalhe: litologiaSegura(s, ehVisaoLimitadaLcpetro(s, empresaSigla)), id: s.id }));
 
-  const COLUNAS = 10;
+  const COLUNAS = 11;
   const cabecalho = (
     <thead>
       <tr>
@@ -132,6 +138,7 @@ export function SamplesListPage() {
           k (mD){ordemK === "asc" ? <ArrowUp size={12} className="inline ml-1" /> : ordemK === "desc" ? <ArrowDown size={12} className="inline ml-1" /> : null}
         </th>
         <th className="text-right">PVbt</th>
+        <th title="DRX antes do ensaio (o mais recente)">Mineralogia (DRX)</th>
         <th className="w-[120px]">Status</th>
       </tr>
     </thead>
@@ -201,6 +208,7 @@ export function SamplesListPage() {
         <td className="text-right tabular-nums font-heading font-extrabold text-[var(--color-blue)]">
           {limitada ? <span className="text-[11px] font-normal text-[var(--color-neutral-400)]" title="Resultado protegido">🔒</span> : fmt(s.pvbt, 2)}
         </td>
+        <td className="text-[12px] text-[var(--color-neutral-700)]">{s.drx_fases ? s.drx_fases.replace(/(\d)\.(\d)/g, "$1,$2") : "—"}</td>
         <td><span className={classeStatus(s.status)}>{STATUS_ROTULO[s.status]}</span></td>
       </tr>
     );
@@ -282,6 +290,14 @@ export function SamplesListPage() {
         <div className="field">
           <label>k máx. (mD)</label>
           <input className="input" inputMode="decimal" value={f.kMax} onChange={(e) => mudar({ kMax: e.target.value })} />
+        </div>
+        <div className="field">
+          <label>Dolomita ≥ (%)</label>
+          <input className="input" inputMode="decimal" placeholder="DRX" value={f.dolomitaMin} onChange={(e) => mudar({ dolomitaMin: e.target.value })} />
+        </div>
+        <div className="field">
+          <label>Calcita ≥ (%)</label>
+          <input className="input" inputMode="decimal" placeholder="DRX" value={f.calcitaMin} onChange={(e) => mudar({ calcitaMin: e.target.value })} />
         </div>
         {testemunho && (
           <>

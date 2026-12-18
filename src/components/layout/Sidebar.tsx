@@ -35,6 +35,7 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
     { to: "/dashboard", label: "Dashboard Gerencial", icon: LayoutDashboard },
     { to: "/amostras", label: "Banco de Amostras", icon: Database },
     { to: "/comparacao", label: "Comparação de resultados", icon: ChartScatter },
+    { to: "/drx-mev", label: "DRX / MEV", icon: Microscope },
     ...(podeVerTernario ? [{ to: "/ternario", label: "Diagrama ternário", icon: Triangle }] : []),
   ];
   const abaLiteratura = new URLSearchParams(location.search).get("aba") ?? "geral";

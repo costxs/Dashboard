@@ -147,7 +147,7 @@ button.danger{background:#b3261e;border-color:#b3261e;color:#fff}
   <section class="card plotcard">
     <div class="plotwrap" id="plotwrap"><svg id="plot" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Diagrama ternário"></svg></div>
     <div class="opts">
-      <label>visualização <select id="optView"><option value="points">pontos</option><option value="regions">regiões (área)</option><option value="both">pontos + regiões</option></select></label>
+      <label>visualização <select id="optView"><option value="points">pontos</option><option value="regions">só regiões</option><option value="both">pontos + regiões</option></select></label>
       <label><input type="checkbox" id="optBoundary" checked> fronteira (1ª transição de cada linha)</label>
       <label><input type="checkbox" id="optAreaLabels" checked> nome das regiões</label>
     </div>
@@ -282,19 +282,28 @@ function load(){
   }catch(e){}
   return freshWS();
 }
-let online=false,syncCache={p:{},d:{}},syncTimer=null,syncing=false,dirty=false,serverStamp=null; // estado do espelho online (ver abaixo)
+let online=false,syncCache={p:{},d:{}},syncTimer=null,syncing=false,dirty=false,serverStamp=null,apagarD=new Set(),apagarP=new Set(); // apagar*: excluídos pelos botões // estado do espelho online (ver abaixo)
 // ---------- history (undo / redo) ----------
 let hist=[],future=[],lastSnap=JSON.stringify(WS),lastPushT=0;
 function save(){const snap=JSON.stringify(WS);
   if(snap!==lastSnap){const now=Date.now();if(now-lastPushT>400){hist.push(lastSnap);if(hist.length>80)hist.shift();future=[]}lastPushT=now;lastSnap=snap}
   try{localStorage.setItem(KEY,snap)}catch(e){}updateHistBtns();scheduleSync()}
-function restoreSnap(snap){WS=JSON.parse(snap);WS.projects=WS.projects.map(normProj);WS.curP=Math.min(WS.curP||0,WS.projects.length-1);WS.curD=Math.min(WS.curD||0,proj().diagrams.length-1);P=proj().diagrams[WS.curD];lastSnap=snap;lastPushT=0;initUI()}
+// desfazer/refazer só mexe no CONTEÚDO dos diagramas e projetos que existem agora: nunca cria nem apaga nenhum
+// (antes, voltar a um estado anterior apagava do banco os diagramas criados depois dele)
+function restoreSnap(snap){const old=JSON.parse(snap);
+  // casa pelo id do banco; sem id (ainda não salvo), pela mesma posição no mesmo projeto
+  const byId=new Map(),pById=new Map();
+  (old.projects||[]).forEach((p,i)=>{if(p.id!=null)pById.set(p.id,p);pById.set("p"+i,p);(p.diagrams||[]).forEach((d,j)=>{if(d.id!=null)byId.set(d.id,d);byId.set("p"+i+"d"+j,d)})});
+  WS.projects.forEach((p,i)=>{const op=(p.id!=null?pById.get(p.id):undefined)??pById.get("p"+i);if(op&&(op.id==null||op.id===p.id)&&typeof op.name==="string")p.name=op.name;
+    p.diagrams.forEach((d,j)=>{const od=(d.id!=null?byId.get(d.id):undefined)??byId.get("p"+i+"d"+j);if(!od||(od.id!=null&&od.id!==d.id))return;
+      const n=normalize(JSON.parse(JSON.stringify(od)));Object.keys(d).forEach(k=>{if(k!=="id")delete d[k]});Object.assign(d,n,d.id!=null?{id:d.id}:{})})});
+  P=proj().diagrams[WS.curD];lastSnap=JSON.stringify(WS);lastPushT=0;initUI()}
 function undoAll(){if(!hist.length)return;future.push(lastSnap);restoreSnap(hist.pop());status("Desfeito")}
 function redoAll(){if(!future.length)return;hist.push(lastSnap);restoreSnap(future.pop());status("Refeito")}
 function updateHistBtns(){$("btnUndoAll").disabled=!hist.length;$("btnRedoAll").disabled=!future.length}
 $("btnUndoAll").addEventListener("click",undoAll);$("btnRedoAll").addEventListener("click",redoAll);
-document.addEventListener("keydown",e=>{if(!(e.ctrlKey||e.metaKey))return;const k=e.key.toLowerCase();const inText=e.target&&e.target.tagName==="TEXTAREA";
-  if(k==="z"&&!e.shiftKey&&!inText){e.preventDefault();if(document.activeElement&&document.activeElement.blur)document.activeElement.blur();undoAll()}
+document.addEventListener("keydown",e=>{if(!(e.ctrlKey||e.metaKey))return;const k=e.key.toLowerCase();const t=e.target;const inText=!!t&&(/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)||t.isContentEditable);
+  if(k==="z"&&!e.shiftKey&&!inText){e.preventDefault();undoAll()}
   else if((k==="y"||(k==="z"&&e.shiftKey))&&!inText){e.preventDefault();redoAll()}});
 function proj(){return WS.projects[WS.curP]}
 let P=proj().diagrams[WS.curD];
@@ -369,9 +378,8 @@ function buildSVG(forExport){
   const o=P.opts, pts=points(), fg=css("--fg"), fg2=css("--fg2"), grid=css("--grid"), gs=css("--grid-strong"), fill=css("--tri-fill"), bg=css("--panel");
   const col=k=>(o.colors&&o.colors[k])||css(WIN[k].v);
   const custom=k=>!!(o.colors&&o.colors[k]);
-  const mark=k=>custom(k)&&isLight(col(k))?darken(col(k),0.55):col(k);  // marker/label colour: darker when a light region colour is chosen
-  const fillOp=k=>toHex(col(k)).toLowerCase()==="#ffffff"?1:(custom(k)&&isLight(col(k))?0.65:0.22);
-  let g=`<defs><pattern id="hatchE" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="7" stroke="${col("E")}" stroke-width="1.2" stroke-opacity="0.55"/></pattern></defs><rect width="${W}" height="${forExport?H+LEG_H:H}" fill="${forExport?bg:"none"}"/>`;
+  const mark=k=>custom(k)&&isLight(col(k))?darken(col(k),0.55):col(k);  // marker/label colour: darker when a light colour is chosen
+  let g=`<rect width="${W}" height="${forExport?H+LEG_H:H}" fill="${forExport?bg:"none"}"/>`;
   g+=`<polygon points="${L.x},${L.y} ${R.x},${R.y} ${T.x},${T.y}" fill="${fill}" stroke="${gs}" stroke-width="1.5"/>`;
   const step=+o.step||10;let gridG="";
   if(o.grid||o.ticks){
@@ -404,22 +412,24 @@ function buildSVG(forExport){
     g+=`<text transform="translate(${mr.x+(o.seriesLabels&&o.lines?72:40)},${mr.y}) rotate(60)" font-size="11" text-anchor="middle" fill="${fg2}" font-family="IBM Plex Sans,sans-serif">% ${esc(vx.right)} →</text>`;
     g+=`<text x="${mb.x}" y="${mb.y+30}" font-size="11" text-anchor="middle" fill="${fg2}" font-family="IBM Plex Sans,sans-serif">← % ${esc(vx.left)}</text>`;
   }
-  // ---- area view: phase map by nearest classified point + microemulsion boundary ----
+  g+=gridG+`<polygon points="${L.x},${L.y} ${R.x},${R.y} ${T.x},${T.y}" fill="none" stroke="${gs}" stroke-width="1.5"/>`;
+  // regions: convex hull per Winsor class
+  if(o.regions){WKEYS.forEach(k=>{const ps=pts.filter(p=>p.win===k).map(p=>xy(p.w,p.s,p.o));
+    if(ps.length>=3){const h=hull(ps);g+=`<polygon points="${h.map(q=>q.x.toFixed(1)+","+q.y.toFixed(1)).join(" ")}" fill="${col(k)}" fill-opacity="0.12" stroke="${col(k)}" stroke-width="1" stroke-dasharray="3 3"/>`}})}
+  // titration lines
+  const usedStarts=[];
+  if(o.lines){P.series.forEach((s,si)=>{const ps=pts.filter(p=>p.si===si);if(!ps.length)return;
+    const start=xy(ps[0].w,ps[0].s,ps[0].o);
+    let dy=0;while(usedStarts.some(u=>Math.abs(u.x-start.x)<6&&Math.abs(u.y-(start.y+dy))<13))dy+=14;usedStarts.push({x:start.x,y:start.y+dy});
+    let d="";ps.forEach((p,i)=>{const q=xy(p.w,p.s,p.o);d+=(i?"L":"M")+q.x.toFixed(1)+","+q.y.toFixed(1)});
+    g+=`<path d="${d}" fill="none" stroke="${gs}" stroke-width="1" stroke-dasharray="4 3"/>`;
+    if(o.seriesLabels){const off=P.opts.ticks?38:14;g+=`<text x="${start.x+(start.x>T.x?off:-off)}" y="${start.y+4+dy}" font-size="11" font-weight="600" text-anchor="${start.x>T.x?"start":"end"}" fill="${fg}" font-family="IBM Plex Mono,monospace">${esc(s.name)}</text>`}
+  })}
+  // ---- phase boundary (1st transition per titration line) + region labels (no sub-triangle area shading) ----
   const view=o.view||"both";
+  let areaLabelsG="";
   if(view!=="points"&&pts.length){
     const P2=pts.map(p=>({...xy(p.w,p.s,p.o),k:WIN[p.win]?p.win:"I"}));
-    const near=(x,y)=>{let b=null,bd=Infinity;for(const q of P2){const d=(q.x-x)**2+(q.y-y)**2;if(d<bd){bd=d;b=q.k}}return b};
-    const n=50,paths={},cent={};WKEYS.forEach(k=>{paths[k]="";cent[k]={x:0,y:0,n:0,cells:[]}});
-    const cell=(s,oo)=>xy(1-s-oo,s,oo);
-    for(let i=0;i<n;i++)for(let j=0;j<n-i;j++){
-      const s0=i/n,o0=j/n,h=1/n;
-      const A=cell(s0,o0),B=cell(s0,o0+h),C=cell(s0+h,o0);
-      const tris=[[A,B,C]]; if(j<n-i-1){const D=cell(s0+h,o0+h);tris.push([B,D,C])}
-      for(const t of tris){const cx=(t[0].x+t[1].x+t[2].x)/3,cy=(t[0].y+t[1].y+t[2].y)/3,k=near(cx,cy);
-        paths[k]+=`M${t[0].x.toFixed(1)},${t[0].y.toFixed(1)}L${t[1].x.toFixed(1)},${t[1].y.toFixed(1)}L${t[2].x.toFixed(1)},${t[2].y.toFixed(1)}Z`;
-        cent[k].x+=cx;cent[k].y+=cy;cent[k].n++;cent[k].cells.push({x:cx,y:cy})}
-    }
-    WKEYS.forEach(k=>{if(paths[k])g+=`<path d="${paths[k]}" fill="${col(k)}" fill-opacity="${fillOp(k)}" stroke="${col(k)}" stroke-opacity="${fillOp(k)}" stroke-width="0.6"/>`+(k==="E"?`<path d="${paths[k]}" fill="url(#hatchE)" stroke="none"/>`:"")});
     // boundary: first transition along each titration line, ordered by oil fraction of the base mixture
     let trPts=[];
     if(o.boundary!==false){
@@ -434,6 +444,16 @@ function buildSVG(forExport){
         tr.forEach(t=>{g+=`<circle cx="${t.x.toFixed(1)}" cy="${t.y.toFixed(1)}" r="3" fill="${bg}" stroke="${fg}" stroke-width="1.5"/>`})}
     }
     if(o.areaLabels!==false){
+      const near=(x,y)=>{let b=null,bd=Infinity;for(const q of P2){const d=(q.x-x)**2+(q.y-y)**2;if(d<bd){bd=d;b=q.k}}return b};
+      const n=50,cent={};WKEYS.forEach(k=>{cent[k]={x:0,y:0,n:0,cells:[]}});
+      const cell=(s,oo)=>xy(1-s-oo,s,oo);
+      for(let i=0;i<n;i++)for(let j=0;j<n-i;j++){
+        const s0=i/n,o0=j/n,h=1/n;
+        const A=cell(s0,o0),B=cell(s0,o0+h),C=cell(s0+h,o0);
+        const tris=[[A,B,C]]; if(j<n-i-1){const D=cell(s0+h,o0+h);tris.push([B,D,C])}
+        for(const t of tris){const cx=(t[0].x+t[1].x+t[2].x)/3,cy=(t[0].y+t[1].y+t[2].y)/3,k=near(cx,cy);
+          cent[k].x+=cx;cent[k].y+=cy;cent[k].n++;cent[k].cells.push({x:cx,y:cy})}
+      }
       // place each label inside its region, as far as possible from markers and other labels
       const placed=[];const labs=[];
       WKEYS.forEach(k=>{const cells=cent[k].cells;if(!cells||cells.length<12)return;const cx=cent[k].x/cent[k].n,cy=cent[k].y/cent[k].n;let best=null,bs=-Infinity;
@@ -442,21 +462,8 @@ function buildSVG(forExport){
           const sc=Math.min(md,38)-0.12*Math.hypot(c.x-cx,c.y-cy);if(sc>bs){bs=sc;best=c}}
         if(best){placed.push(best);labs.push({k,x:best.x,y:best.y})}});
       labs.sort((a,b)=>a.y-b.y);for(let i=1;i<labs.length;i++){const a=labs[i-1],b=labs[i];if(Math.abs(b.x-a.x)<95&&b.y-a.y<20)b.y=a.y+20}
-      labs.forEach(l=>{g+=`<text x="${l.x.toFixed(1)}" y="${l.y.toFixed(1)}" font-size="14" font-weight="600" text-anchor="middle" fill="${fg}" stroke="${bg}" stroke-width="4" paint-order="stroke" font-family="IBM Plex Sans,sans-serif">${WIN[l.k].label}</text>`})}
+      labs.forEach(l=>{areaLabelsG+=`<text x="${l.x.toFixed(1)}" y="${l.y.toFixed(1)}" font-size="14" font-weight="600" text-anchor="middle" fill="${fg}" stroke="${bg}" stroke-width="4" paint-order="stroke" pointer-events="none" font-family="IBM Plex Sans,sans-serif">${WIN[l.k].label}</text>`})}
   }
-  g+=gridG+`<polygon points="${L.x},${L.y} ${R.x},${R.y} ${T.x},${T.y}" fill="none" stroke="${gs}" stroke-width="1.5"/>`;
-  // regions: convex hull per Winsor class
-  if(o.regions){WKEYS.forEach(k=>{const ps=pts.filter(p=>p.win===k).map(p=>xy(p.w,p.s,p.o));
-    if(ps.length>=3){const h=hull(ps);g+=`<polygon points="${h.map(q=>q.x.toFixed(1)+","+q.y.toFixed(1)).join(" ")}" fill="${col(k)}" fill-opacity="0.12" stroke="${col(k)}" stroke-width="1" stroke-dasharray="3 3"/>`}})}
-  // titration lines
-  const usedStarts=[];
-  if(o.lines){P.series.forEach((s,si)=>{const ps=pts.filter(p=>p.si===si);if(!ps.length)return;
-    const start=xy(ps[0].w,ps[0].s,ps[0].o);
-    let dy=0;while(usedStarts.some(u=>Math.abs(u.x-start.x)<6&&Math.abs(u.y-(start.y+dy))<13))dy+=14;usedStarts.push({x:start.x,y:start.y+dy});
-    let d="";ps.forEach((p,i)=>{const q=xy(p.w,p.s,p.o);d+=(i?"L":"M")+q.x.toFixed(1)+","+q.y.toFixed(1)});
-    g+=`<path d="${d}" fill="none" stroke="${gs}" stroke-width="1" stroke-dasharray="4 3"/>`;
-    if(o.seriesLabels){const off=P.opts.ticks?38:14;g+=`<text x="${start.x+(start.x>T.x?off:-off)}" y="${start.y+4+dy}" font-size="11" font-weight="600" text-anchor="${start.x>T.x?"start":"end"}" fill="${fg}" font-family="IBM Plex Mono,monospace">${esc(s.name)}</text>`}
-  })}
   // points
   const r=+o.size||7;
   if(view!=="regions")pts.forEach((p,i)=>{const q=xy(p.w,p.s,p.o),k=WIN[p.win]?p.win:"I";
@@ -464,6 +471,7 @@ function buildSVG(forExport){
       :`<path class="marker" data-i="${i}" d="${markerPath(WIN[k].shape,q.x,q.y,r)}" fill="${mark(k)}" stroke="${bg}" stroke-width="1.5"/>`;
     if(o.labels||p.label){const t=p.label||(p.kind==="t"?Math.round(p.w*100)+"%":"");if(t)g+=`<text x="${q.x+r+3}" y="${q.y-r}" font-size="10" fill="${fg}" font-family="IBM Plex Mono,monospace">${esc(t)}</text>`}
   });
+  g+=areaLabelsG;
   // legend inside export
   // legenda numa faixa própria abaixo do diagrama, centralizada, com largura medida pelo rótulo
   if(forExport){const used=WKEYS.filter(k=>pts.some(p=>p.win===k));
@@ -478,7 +486,7 @@ function colorOf(k){return (P.opts.colors&&P.opts.colors[k])||css(WIN[k].v)}
 function markOf(k){const c=colorOf(k);return P.opts.colors&&P.opts.colors[k]&&isLight(c)?darken(c,0.55):c}
 const CLASSIC=[["#FFFFFF","branco (só contornos)"],["#AEC6F5","azul claro"],["#B5E2B8","verde claro"],["#FFF3A6","amarelo claro"],["#FFD3A3","laranja claro"],["#F7B6B6","vermelho claro"],["#F5B8E0","rosa claro"],["#D9C8F5","lilás"],["#B8EAF0","ciano claro"],["#CFE8A8","verde-lima claro"],["#FFE0C2","pêssego"],["#E6DCC8","bege"],["#D9D9D9","cinza claro"]];
 let openPop=null;
-function renderColors(){const row=$("colorRow");row.innerHTML='<span class="hint">cores das regiões:</span>'+WKEYS.map(k=>`<span class="cwrap" data-k="${k}"><button class="sw" data-open="${k}" title="Escolher cor" style="background:${toHex(colorOf(k))}"></button><span class="hint">${WIN[k].label}</span></span>`).join("")+'<button class="small ghost" id="btnColorsReset">padrão</button>';
+function renderColors(){const row=$("colorRow");row.innerHTML='<span class="hint">cores das classes:</span>'+WKEYS.map(k=>`<span class="cwrap" data-k="${k}"><button class="sw" data-open="${k}" title="Escolher cor" style="background:${toHex(colorOf(k))}"></button><span class="hint">${WIN[k].label}</span></span>`).join("")+'<button class="small ghost" id="btnColorsReset">padrão</button>';
   row.querySelectorAll("[data-open]").forEach(b=>b.addEventListener("click",e=>{e.stopPropagation();const k=b.dataset.open;if(openPop&&openPop.dataset.k===k){closePop();return}closePop();
     const pop=document.createElement("div");pop.className="pop";pop.dataset.k=k;const cur=toHex(colorOf(k)).toLowerCase();
     pop.innerHTML=CLASSIC.map(([c,n])=>`<button class="s" data-c="${c}" title="${n}" style="background:${c}" aria-pressed="${c.toLowerCase()===cur}"></button>`).join("")+`<button class="more">Mais cores…</button><input type="color" value="${cur}">`;
@@ -600,12 +608,12 @@ let undo=null,pendingDel=null;
 function askDelete(msg,fn){pendingDel=fn;$("confirmMsg").textContent=msg;$("confirmBox").hidden=false;$("confirmYes").focus()}
 $("confirmYes").addEventListener("click",()=>{const f=pendingDel;pendingDel=null;$("confirmBox").hidden=true;if(f)f()});
 $("confirmNo").addEventListener("click",()=>{pendingDel=null;$("confirmBox").hidden=true});
-$("btnUndo").addEventListener("click",()=>{if(!undo)return;if(undo.kind==="proj"){WS.projects.splice(Math.min(undo.at,WS.projects.length),0,undo.item);WS.curP=Math.min(undo.at,WS.projects.length-1);WS.curD=0}else{proj().diagrams.splice(Math.min(undo.at,proj().diagrams.length),0,undo.item);WS.curD=Math.min(undo.at,proj().diagrams.length-1)}P=proj().diagrams[WS.curD];undo=null;$("btnUndo").hidden=true;initUI();status("Exclusão desfeita")});
+$("btnUndo").addEventListener("click",()=>{if(!undo)return;if(undo.item.id!=null){if(undo.kind==="proj")apagarP.delete(undo.item.id);else apagarD.delete(undo.item.id)}if(undo.kind==="proj"){WS.projects.splice(Math.min(undo.at,WS.projects.length),0,undo.item);WS.curP=Math.min(undo.at,WS.projects.length-1);WS.curD=0}else{proj().diagrams.splice(Math.min(undo.at,proj().diagrams.length),0,undo.item);WS.curD=Math.min(undo.at,proj().diagrams.length-1)}P=proj().diagrams[WS.curD];undo=null;$("btnUndo").hidden=true;initUI();status("Exclusão desfeita")});
 $("btnRestoreLuciane").addEventListener("click",()=>{const ex=example();ex.name="DL1";let pr=WS.projects.find(x=>x.name==="Mestrado Luciane");if(!pr){pr={name:"Mestrado Luciane",diagrams:[]};WS.projects.push(pr)}pr.diagrams.push(ex);WS.curP=WS.projects.indexOf(pr);WS.curD=pr.diagrams.length-1;P=ex;initUI();status("Projeto Mestrado Luciane recriado com DL1")});
-$("btnDelProj").addEventListener("click",()=>askDelete(`Realmente deseja excluir o projeto "${proj().name}" com ${proj().diagrams.length} diagrama(s)? A exclusão pode ser desfeita até a próxima exclusão.`,()=>{undo={kind:"proj",item:proj(),at:WS.curP};$("btnUndo").hidden=false;if(WS.projects.length<=1){WS.projects=[{name:"Projeto 1",diagrams:[blank("Diagrama 1")]}]}else WS.projects.splice(WS.curP,1);WS.curP=Math.max(0,Math.min(WS.curP,WS.projects.length-1));WS.curD=0;P=proj().diagrams[0];initUI();status("Projeto excluído")}));
+$("btnDelProj").addEventListener("click",()=>askDelete(`Realmente deseja excluir o projeto "${proj().name}" com ${proj().diagrams.length} diagrama(s)? A exclusão pode ser desfeita até a próxima exclusão.`,()=>{undo={kind:"proj",item:proj(),at:WS.curP};if(proj().id!=null)apagarP.add(proj().id);$("btnUndo").hidden=false;if(WS.projects.length<=1){WS.projects=[{name:"Projeto 1",diagrams:[blank("Diagrama 1")]}]}else WS.projects.splice(WS.curP,1);WS.curP=Math.max(0,Math.min(WS.curP,WS.projects.length-1));WS.curD=0;P=proj().diagrams[0];initUI();status("Projeto excluído")}));
 $("moveTo").addEventListener("change",()=>{const t=+$("moveTo").value;if($("moveTo").value===""||t===WS.curP)return;const ds=proj().diagrams;ds.splice(WS.curD,1);if(!ds.length)ds.push(blank("Diagrama 1"));WS.projects[t].diagrams.push(P);WS.curP=t;WS.curD=WS.projects[t].diagrams.length-1;initUI();status("Diagrama movido para "+WS.projects[t].name)});
 $("btnDup").addEventListener("click",()=>{const c=normalize(JSON.parse(JSON.stringify(P)));c.name=(P.name||"Diagrama")+" (cópia)";proj().diagrams.splice(WS.curD+1,0,c);WS.curD++;P=c;initUI();status("Diagrama duplicado")});
-$("btnDelDiag").addEventListener("click",()=>askDelete(`Realmente deseja excluir o diagrama "${P.name}" do projeto "${proj().name}"?`,()=>{const ds=proj().diagrams;undo={kind:"diag",item:P,at:WS.curD};$("btnUndo").hidden=false;if(ds.length<=1){P=blank("Diagrama 1");proj().diagrams=[P];WS.curD=0}else{ds.splice(WS.curD,1);WS.curD=Math.max(0,WS.curD-1);P=ds[WS.curD]}initUI();status("Diagrama excluído")}));
+$("btnDelDiag").addEventListener("click",()=>askDelete(`Realmente deseja excluir o diagrama "${P.name}" do projeto "${proj().name}"?`,()=>{const ds=proj().diagrams;undo={kind:"diag",item:P,at:WS.curD};if(P.id!=null)apagarD.add(P.id);$("btnUndo").hidden=false;if(ds.length<=1){P=blank("Diagrama 1");proj().diagrams=[P];WS.curD=0}else{ds.splice(WS.curD,1);WS.curD=Math.max(0,WS.curD-1);P=ds[WS.curD]}initUI();status("Diagrama excluído")}));
 
 // ---------- tabs ----------
 const tabs=[["tabT","paneT"],["tabP","paneP"],["tabD","paneD"]];
@@ -663,10 +671,12 @@ async function api(method,path,body){if(BRIDGE){try{return await BRIDGE(method,p
   if(r.status===404)throw Object.assign(new Error("404 "+path),{status:404});if(!r.ok)throw new Error(method+" "+path+" → "+r.status);return r.status===204?null:r.json()}
 function diagData(d){const o=Object.assign({},d);delete o.id;return o}
 function projectsFromServer(w){return w.projects.map(p=>normProj({id:p.id,name:p.name,diagrams:p.diagrams.map(d=>Object.assign(normalize(d.data||{}),{id:d.id,name:d.name}))}))}
-function fillCache(){syncCache={p:{},d:{}};WS.projects.forEach((p,i)=>{if(p.id)syncCache.p[p.id]=JSON.stringify({name:p.name,position:i});p.diagrams.forEach((d,j)=>{if(d.id)syncCache.d[d.id]=JSON.stringify({name:d.name,project_id:p.id,position:j,data:diagData(d)})})})}
+// o cache guarda a posição que está no BANCO: posições repetidas ou com buraco (de duas janelas abertas) são regravadas na próxima sincronização
+function fillCache(w){const pos={p:{},d:{}};if(w)w.projects.forEach(p=>{pos.p[p.id]=p.position;(p.diagrams||[]).forEach(d=>{pos.d[d.id]=d.position})});
+  syncCache={p:{},d:{}};WS.projects.forEach((p,i)=>{if(p.id)syncCache.p[p.id]=JSON.stringify({name:p.name,position:p.id in pos.p?pos.p[p.id]:i});p.diagrams.forEach((d,j)=>{if(d.id)syncCache.d[d.id]=JSON.stringify({name:d.name,project_id:p.id,position:d.id in pos.d?pos.d[d.id]:j,data:diagData(d)})})})}
 function adoptServer(w){const curPid=proj().id,curDid=P.id;WS.projects=projectsFromServer(w);serverStamp=w.updated_at;
   let pi=WS.projects.findIndex(p=>p.id===curPid);if(pi<0)pi=0;WS.curP=pi;let di=proj().diagrams.findIndex(d=>d.id===curDid);WS.curD=di<0?0:di;P=proj().diagrams[WS.curD];
-  fillCache();lastSnap=JSON.stringify(WS);try{localStorage.setItem(KEY,lastSnap)}catch(e){}hist=[];future=[];initUI()}
+  fillCache(w);lastSnap=JSON.stringify(WS);try{localStorage.setItem(KEY,lastSnap)}catch(e){}hist=[];future=[];initUI()}
 async function connect(){if(!API)return;let h;try{h=await api("GET","/health")}catch(e){if(BRIDGE){setBadge("err","● "+(e.message||"sem acesso ao banco"))}return}
   if(h&&h.podeEditar===false){somenteLeitura=true;online=true;try{const w=await api("GET","/workspace");if(w.projects.length)adoptServer(w)}catch(e){}
     setBadge("busy","● somente leitura (alterações não são salvas no banco)");setInterval(pollServer,15000);return}
@@ -687,9 +697,14 @@ async function syncNow(){if(!online||syncing)return;syncing=true;dirty=false;set
         if(!d.id){const r=await api("POST","/projects/"+p.id+"/diagrams",rec2);d.id=r.id}
         else if(syncCache.d[d.id]!==k2){try{await api("PUT","/diagrams/"+d.id,rec2)}catch(e){if(e.status===404){const r=await api("POST","/projects/"+p.id+"/diagrams",rec2);d.id=r.id}else throw e}}
         syncCache.d[d.id]=k2;seenD.add(d.id)}}
-    for(const id of Object.keys(syncCache.d))if(!seenD.has(+id)){await api("DELETE","/diagrams/"+id);delete syncCache.d[id]}
-    for(const id of Object.keys(syncCache.p))if(!seenP.has(+id)){await api("DELETE","/projects/"+id);delete syncCache.p[id]}
-    const w=await api("GET","/workspace");serverStamp=w.updated_at;
+    // só apaga no banco o que foi excluído de propósito (botões Excluir); o que sumir da lista por outro motivo fica no banco e volta
+    let sumiu=false;
+    for(const id of Object.keys(syncCache.d))if(!seenD.has(+id)){const pid=JSON.parse(syncCache.d[id]).project_id;
+      if(apagarP.has(pid)){/* sai junto com o projeto */}else if(apagarD.has(+id))await api("DELETE","/diagrams/"+id);else{sumiu=true;console.warn("diagrama "+id+" sumiu da lista sem ser excluído: não apago no banco")}
+      delete syncCache.d[id];apagarD.delete(+id)}
+    for(const id of Object.keys(syncCache.p))if(!seenP.has(+id)){if(apagarP.has(+id))await api("DELETE","/projects/"+id);else{sumiu=true;console.warn("projeto "+id+" sumiu da lista sem ser excluído: não apago no banco")}
+      delete syncCache.p[id];apagarP.delete(+id)}
+    const w=await api("GET","/workspace");serverStamp=sumiu?null:w.updated_at;   // null: a próxima conferência (15 s) traz de volta o que sumiu
     if(!dirty){lastSnap=JSON.stringify(WS);try{localStorage.setItem(KEY,lastSnap)}catch(e){}}
     setBadge("ok","● online · salvo no banco LC PETRO")}
   catch(e){setBadge("err","● erro ao salvar no servidor (dados guardados no navegador)");console.warn(e)}

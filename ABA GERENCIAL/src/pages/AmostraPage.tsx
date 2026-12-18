@@ -7,6 +7,11 @@ import {
 import { AbaAnalise } from '../components/analises/AbaAnalise'
 import { ImagensMicroct } from '../components/analises/ImagensMicroct'
 import { SeriesRdaLaboratorio } from '../components/analises/SeriesRdaLaboratorio'
+import { ImportarDrx } from '../components/drxmev/ImportarDrx'
+import { ImportarMev } from '../components/drxmev/ImportarMev'
+import { DrxDaAmostra } from '../visualizacao/components/analises/DrxDaAmostra'
+import { MevDaAmostra } from '../visualizacao/components/analises/MevDaAmostra'
+import { salvarPontosImagem } from '../drxmev/servico'
 import { ReatividadeT50DaAmostra } from '../visualizacao/components/analises/ReatividadeT50DaAmostra'
 import { listarReatividadeDaAmostra } from '../visualizacao/servicos/reatividade'
 import type { ReatividadeEnsaioComDetalhes } from '../visualizacao/tipos/banco'
@@ -66,6 +71,7 @@ export const AmostraPage: React.FC = () => {
   const [carregando, setCarregando] = useState(true)
   const [erro, setErro] = useState<string | null>(null)
   const [versaoRda, setVersaoRda] = useState(0)
+  const [versaoDrxMev, setVersaoDrxMev] = useState(0)
   const [ensaiosDissolucao, setEnsaiosDissolucao] = useState<ReatividadeEnsaioComDetalhes[]>([])
 
   async function carregar() {
@@ -333,7 +339,7 @@ export const AmostraPage: React.FC = () => {
 
         {cfgAtiva && cfgVisual && (
           <AbaAnaliseVisual
-            key={`v-${cfgVisual.chave}`}
+            key={`v-${cfgVisual.chave}-${cfgVisual.chave === 'drx' || cfgVisual.chave === 'mev' ? versaoDrxMev : 0}`}
             cfg={cfgVisual}
             amostraId={a.id}
             podeEditar={false}
@@ -344,7 +350,9 @@ export const AmostraPage: React.FC = () => {
               ? <PermeabilidadeCoreflood amostraId={a.id} amostra={{ codigo: a.codigo, comprimento_cm: a.comprimento_cm, diametro_cm: a.diametro_cm }} />
               : cfgVisual.chave === 'reatividade' && ensaiosDissolucao.length > 0
                 ? <ReatividadeT50DaAmostra ensaios={ensaiosDissolucao} />
-                : undefined}
+                : cfgVisual.chave === 'drx' ? <DrxDaAmostra key={versaoDrxMev} amostraId={a.id} />
+                  : cfgVisual.chave === 'mev' ? <MevDaAmostra key={versaoDrxMev} amostraId={a.id} aoSalvarPontos={salvarPontosImagem} />
+                    : undefined}
             ocultarVazio={cfgVisual.chave === 'reatividade' && ensaiosDissolucao.length > 0}
             extra={cfgVisual.chave === 'coreflooding' ? <PvbtDaAmostra amostraId={a.id} codigo={a.codigo} /> : undefined}
           />
@@ -359,11 +367,18 @@ export const AmostraPage: React.FC = () => {
             aoMudar={() => { setVersaoRda((v) => v + 1); void carregar() }} />
         )}
 
+        {cfgAtiva?.chave === 'drx' && podeEditar && (
+          <ImportarDrx amostraId={a.id} codigo={a.codigo} aoGravar={() => { setVersaoDrxMev((v) => v + 1); void carregar() }} />
+        )}
+        {cfgAtiva?.chave === 'mev' && podeEditar && (
+          <ImportarMev amostraId={a.id} codigo={a.codigo} aoGravar={() => { setVersaoDrxMev((v) => v + 1); void carregar() }} />
+        )}
+
         {cfgAtiva && podeEditar && (
           <div className="border-t-2 border-[var(--color-neutral-300)] pt-6">
             <h2 className="m-0 mb-4 text-[16px] font-heading font-bold text-[var(--color-blue-800)]">Lançar e editar ensaios</h2>
             <AbaAnalise
-              key={`${cfgAtiva.chave}-${cfgAtiva.chave === 'rda' ? versaoRda : 0}`}
+              key={`${cfgAtiva.chave}-${cfgAtiva.chave === 'rda' ? versaoRda : cfgAtiva.chave === 'drx' || cfgAtiva.chave === 'mev' ? versaoDrxMev : 0}`}
               cfg={cfgAtiva}
               amostraId={a.id}
               codigoAmostra={a.codigo}

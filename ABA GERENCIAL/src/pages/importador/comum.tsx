@@ -6,11 +6,12 @@ import { mensagemErro } from '../../utils/formatacao'
 
 // Peças comuns aos três importadores (planilha de reatividade, controle de amostras e base de PVbt).
 
-export type TipoImportacao = 'reatividade' | 'amostras' | 'pvbt'
+export type TipoImportacao = 'reatividade' | 'amostras' | 'pvbt' | 'drxmev'
 export const ROTULO_TIPO: Record<TipoImportacao, string> = {
   reatividade: 'Planilha de reatividade (RDA)',
   amostras: 'Controle de amostras',
   pvbt: 'Base de PVbt',
+  drxmev: 'DRX / MEV em lote',
 }
 
 export type Filtro = Severidade | 'TODOS'

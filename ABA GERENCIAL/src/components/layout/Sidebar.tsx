@@ -11,6 +11,7 @@ import {
   FlaskConical,
   LayoutDashboard,
   ListChecks,
+  Microscope,
   type LucideIcon,
   Repeat,
   Settings,
@@ -48,6 +49,7 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
     { to: '/work-packages', label: 'Work packages', icon: ListChecks },
     { to: '/publicacoes', label: 'Literatura', icon: BookOpen },
     ...(editor ? [{ to: '/reatividade', label: 'Reatividade', icon: FlaskConical }] : []),
+    ...(editor ? [{ to: '/drx-mev', label: 'DRX / MEV', icon: Microscope }] : []),
     ...(editor ? [{ to: '/importar', label: 'Importar planilha', icon: FileSpreadsheet }] : []),
     ...(editor || isAdmin ? [{ to: '/tratamento-coreflood', label: 'Tratamento de dados de coreflood', icon: Activity }] : []),
   ]

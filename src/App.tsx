@@ -5,6 +5,7 @@ import { Carregando } from "./components/ui/base";
 import { supabaseConfigurado } from "./lib/supabase";
 import { ComparacaoPage } from "./pages/ComparacaoPage";
 import { DashboardPage } from "./pages/DashboardPage";
+import { DrxMevPage } from "./pages/DrxMevPage";
 import { LiteraturePage } from "./pages/LiteraturePage";
 import { LoginPage } from "./pages/LoginPage";
 import { ProjectSelectionPage } from "./pages/ProjectSelectionPage";
@@ -44,6 +45,7 @@ function App() {
           <Route path="/amostras" element={<RequerContexto><SamplesListPage /></RequerContexto>} />
           <Route path="/amostras/:id" element={<RequerContexto><SampleDetailPage /></RequerContexto>} />
           <Route path="/comparacao" element={<RequerContexto><ComparacaoPage /></RequerContexto>} />
+          <Route path="/drx-mev" element={<RequerContexto><DrxMevPage /></RequerContexto>} />
           <Route path="/analises" element={<Navigate to="/amostras" replace />} />
           <Route path="/literatura" element={<RequerContexto><LiteraturePage /></RequerContexto>} />
           <Route path="/ternario" element={<TernarioPage />} />

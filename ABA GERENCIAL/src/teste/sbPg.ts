@@ -81,7 +81,23 @@ export function sbPg(pool: pg.Pool, usuario: string | null): SupabaseClient {
     })
     return b
   }
-  return { from, rpc: async (fn: string, args: Record<string, unknown>) => {
+  // Storage mínimo: grava/apaga a linha em storage.objects (as regras de acesso do bucket valem; o conteúdo não é guardado)
+  const storage = {
+    from(bucket: string) {
+      return {
+        async upload(caminho: string, _dados: unknown, _op?: { contentType?: string; upsert?: boolean }) {
+          void _dados; void _op
+          const r = await rodar(`insert into storage.objects (bucket_id, name) values ($1, $2) returning name`, [bucket, caminho])
+          return r.error ? { data: null, error: r.error } : { data: { path: caminho }, error: null }
+        },
+        async remove(caminhos: string[]) {
+          const r = await rodar(`delete from storage.objects where bucket_id = $1 and name = any($2) returning name`, [bucket, caminhos])
+          return r
+        },
+      }
+    },
+  }
+  return { from, storage, rpc: async (fn: string, args: Record<string, unknown>) => {
     const ks = Object.keys(args)
     const r = await rodar(`select * from public.${id(fn)}(${ks.map((k, i) => `${id(k)} => $${i + 1}`).join(',')})`, ks.map((k) => val(args[k])))
     if (r.error) return r

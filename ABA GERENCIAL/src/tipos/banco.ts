@@ -14,7 +14,7 @@ export type TipoOrigem = 'afloramento' | 'testemunho'
 export type StatusAmostra = 'disponivel' | 'reservada' | 'em ensaio' | 'utilizada' | 'nao localizada' | 'arquivada'
 export type Momento = 'antes' | 'depois'
 export type CategoriaPublicacao = 'geral' | 'propria'
-export type MetodoDrx = 'Rietveld' | 'XRF' | 'semiquantitativo'
+export type MetodoDrx = 'Rietveld' | 'XRF' | 'semiquantitativo' | 'qualitativo'
 export type MorfologiaWormhole = 'dissolução de face' | 'cônico' | 'dominante' | 'ramificado' | 'uniforme'
 export type UnidadeConcentracao = 'wt%' | 'M' | 'N'
 export type PvbtCondicao = 'completo' | 'parcial' | 'nao_atingido' | 'nao_calculado'
@@ -247,6 +247,8 @@ export interface AnaliseRdaGravavel extends AnaliseComum {
 
 export interface AnaliseDrxGravavel extends AnaliseComum {
   metodo?: MetodoDrx | null
+  momento?: Momento | null
+  banco_referencia?: string | null
 }
 
 export interface DrxFaseGravavel {

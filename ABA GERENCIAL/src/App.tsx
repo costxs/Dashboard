@@ -16,6 +16,7 @@ import { WorkPackagesPage } from './pages/WorkPackagesPage'
 import { LiteraturaPage } from './pages/LiteraturaPage'
 import { ImportadorPage } from './pages/ImportadorPage'
 import { ReatividadePage } from './pages/ReatividadePage'
+import { DrxMevPage } from './pages/DrxMevPage'
 import { TratamentoCorefloodPage } from './pages/TratamentoCorefloodPage'
 import { AdministracaoPage } from './pages/AdministracaoPage'
 
@@ -100,6 +101,7 @@ export function App() {
             <Route path="/publicacoes" element={<RequerContexto><LiteraturaPage /></RequerContexto>} />
             <Route path="/importar" element={<RequerEditor><ImportadorPage /></RequerEditor>} />
             <Route path="/reatividade" element={<RequerEditor><ReatividadePage /></RequerEditor>} />
+            <Route path="/drx-mev" element={<RequerEditor><DrxMevPage /></RequerEditor>} />
             <Route path="/tratamento-coreflood" element={<RequerEditor><RequerContexto><TratamentoCorefloodPage /></RequerContexto></RequerEditor>} />
             <Route path="/administracao"element={<RequerEditor><AdministracaoPage /></RequerEditor>} />
 

@@ -169,8 +169,9 @@ export const ANALISES: ConfigAnalise[] = [
     numero: 6, chave: 'drx', titulo: 'DRX', tabela: 'analise_drx',
     contador: 'n_drx', pastaArquivos: 'drx',
     campos: [
-      campoData,
-      { nome: 'metodo', rotulo: 'Método', tipo: 'lista', opcoes: ['Rietveld', 'XRF', 'semiquantitativo'] },
+      campoData, campoMomento,
+      { nome: 'metodo', rotulo: 'Método', tipo: 'lista', opcoes: ['Rietveld', 'semiquantitativo', 'qualitativo', 'XRF'] },
+      { nome: 'banco_referencia', rotulo: 'Banco de referência', tipo: 'texto' },
       campoResponsavel, campoObs,
     ],
     colunasResumo: ['data_ensaio', 'metodo'],

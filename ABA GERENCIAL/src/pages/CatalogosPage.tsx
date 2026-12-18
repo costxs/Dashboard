@@ -5,6 +5,7 @@ import { Card, Button, Input, Select, Modal, Alert, Textarea, Badge , SeloContex
 import { listarLitologias, criarLitologia, listarSistemasAcidos, criarSistemaAcido, montarAditivos } from '../servicos/api'
 import type { Gravavel, Litologia, SistemaAcido } from '../tipos/banco'
 import { fmt, paraNumero } from '../utils/formatacao'
+import { FichasCristalograficas } from '../components/drxmev/FichasCristalograficas'
 
 // Formulário do sistema ácido: valores como texto, para aceitar vírgula decimal.
 // Componente 1 = ácido principal; componentes 2 a 4 = aditivos.
@@ -372,6 +373,8 @@ export const CatalogosPage: React.FC<{ embutida?: boolean }> = ({ embutida }) =>
           )}
         </Card>
       </div>
+
+      <FichasCristalograficas />
 
       {/* Modal Nova Litologia */}
       <Modal

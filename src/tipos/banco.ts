@@ -146,6 +146,11 @@ export interface AmostraResumo {
   // migração 027: rocha de onde o mini-plug foi cortado
   amostra_mae_id?: string | null
   amostra_mae_codigo?: string | null
+  // migração 032: resumo do DRX "antes" mais recente e nº de micrografias
+  drx_fases?: string | null
+  drx_calcita_pct?: number | null
+  drx_dolomita_pct?: number | null
+  n_micrografias?: number
   prefixo: string | null
   significado_prefixo: string | null
   /** sistemas ácidos dos ensaios lançados; sem ensaio, o previsto no controle de rochas + " (previsto)" */

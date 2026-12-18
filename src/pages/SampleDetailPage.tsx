@@ -17,6 +17,8 @@ import {
   ScanEye,
 } from "lucide-react";
 import { AbaAnalise } from "../components/analises/AbaAnalise";
+import { DrxDaAmostra } from "../components/analises/DrxDaAmostra";
+import { MevDaAmostra } from "../components/analises/MevDaAmostra";
 import { ImagensDaAmostra } from "../components/analises/ImagensDaAmostra";
 import { PermeabilidadeCoreflood } from "../components/analises/PermeabilidadeCoreflood";
 import { RdaDaAmostra } from "../components/analises/RdaDaAmostra";
@@ -293,7 +295,9 @@ export function SampleDetailPage() {
             ? <PermeabilidadeCoreflood amostraId={a.id} amostra={{ codigo: a.codigo, comprimento_cm: a.comprimento_cm, diametro_cm: a.diametro_cm }} />
             : cfgAtiva.chave === "reatividade" && ensaiosReatT50.length > 0
               ? <ReatividadeT50DaAmostra ensaios={ensaiosReatT50} />
-              : undefined}
+              : cfgAtiva.chave === "drx" ? <DrxDaAmostra amostraId={a.id} />
+                : cfgAtiva.chave === "mev" ? <MevDaAmostra amostraId={a.id} />
+                  : undefined}
           ocultarVazio={cfgAtiva.chave === "reatividade" && ensaiosReatT50.length > 0}
           extra={cfgAtiva.chave === "coreflooding" ? <PvbtDaAmostra amostraId={a.id} codigo={a.codigo} />
             : cfgAtiva.chave === "rda" ? <RdaDaAmostra codigo={a.codigo} projetoId={a.projeto_id} litologia={a.litologia} /> : undefined} />}
